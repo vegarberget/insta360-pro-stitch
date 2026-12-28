@@ -49,7 +49,7 @@ case "${FMT:-jpg}" in
 esac
 NSEL=$(printf '%s' "$SELECTED" | awk -F'|' '{print NF}')
 zenity --question --text="Stitch $NSEL shoot(s)?
-Engine: ${ENGINE:-darktable}   Mode: ${MODE:-enblend}   Format: ${FMT:-tif16}
+Engine: ${ENGINE:-darktable}   Mode: ${MODE:-enblend}   Format: ${FMT:-jpg}
 Output: $OUTDIR" || exit 0
 
 ok=0; fail=0; failed=""
