@@ -1,0 +1,262 @@
+#!/usr/bin/env python3
+"""insta360-stitch-gui.py — one-window batch stitcher for Insta360 Pro shoots.
+
+Single layout: parent folder -> shoot checklist -> options -> output -> start.
+Requires tkinter (python-tkinter); no other dependencies (python3 stdlib only).
+Requires zenity NOT needed anymore. Runs stitch_insta360.sh as subprocesses.
+"""
+import os, sys, subprocess, threading, queue, time, tkinter as tk
+from tkinter import ttk, filedialog, scrolledtext
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+STITCH = os.environ.get("STITCH", os.path.join(HERE, "stitch_insta360.sh"))
+
+# ---- dark palette (Hyprland-friendly) ----
+BG, FG, MUT = "#1e1e2e", "#cdd6f4", "#7f849c"
+BTN, SEL, OKC, BAD = "#313244", "#45475a", "#a6e3a1", "#f38ba8"
+ACCENT = "#89b4fa"
+
+def find_shoots(parent):
+    """dir -> list of (label, path) with complete origin_0..5.dng sets (top level + self)."""
+    out = []
+    def is_shoot(d):
+        return all(os.path.isfile(os.path.join(d, f"origin_{i}.dng")) for i in range(6))
+    if is_shoot(parent):
+        out.append(("<this folder itself>", parent))
+    try:
+        subs = sorted(e.name for e in os.scandir(parent) if e.is_dir())
+    except OSError:
+        subs = []
+    for s in subs:
+        d = os.path.join(parent, s)
+        if s.startswith(".") or s == "panoramas_out":
+            continue
+        if is_shoot(d):
+            out.append((s, d))
+    return out
+
+class App:
+    def __init__(self, root):
+        self.root = root
+        root.title("Insta360 Pro — batch stitch")
+        root.configure(bg=BG)
+        root.geometry("760x640")
+        style = ttk.Style(); style.theme_use("clam")
+        for w in ("TFrame","TLabel","TCheckbutton","TRadiobutton","TLabelframe"):
+            style.configure(w, background=BG, foreground=FG)
+        style.configure("TButton", background=BTN, foreground=FG, focuscolor=BTN)
+        style.map("TButton", background=[("active", SEL)])
+        style.configure("TEntry", fieldbackground=SEL, foreground=FG, insertcolor=FG)
+        style.configure("TLabelframe.Label", background=BG, foreground=ACCENT)
+        style.configure("Horizontal.TProgressbar", background=ACCENT, troughcolor=SEL)
+
+        pad = dict(padx=10, pady=4)
+        # --- parent folder ---
+        row = ttk.Frame(root); row.pack(fill="x", **pad)
+        ttk.Label(row, text="Parent folder:").pack(side="left")
+        self.parent_var = tk.StringVar(value=os.path.expanduser("~/Pictures/360"))
+        ttk.Entry(row, textvariable=self.parent_var).pack(side="left", fill="x", expand=True, padx=6)
+        ttk.Button(row, text="Browse…", command=self.pick_parent).pack(side="left")
+        ttk.Button(row, text="Rescan", command=self.scan).pack(side="left", padx=6)
+
+        # --- shoot checklist ---
+        lf = ttk.Labelframe(root, text="Shoots (a folder is listed when origin_0..5.dng are all present)")
+        lf.pack(fill="both", expand=True, **pad)
+        canvas = tk.Canvas(lf, bg=BG, highlightthickness=0)
+        sb = ttk.Scrollbar(lf, orient="vertical", command=canvas.yview)
+        self.list_frame = ttk.Frame(canvas)
+        self.list_frame.bind("<Configure>", lambda e: canvas.configure(scrollregion=canvas.bbox("all")))
+        canvas.create_window((0, 0), window=self.list_frame, anchor="nw")
+        canvas.configure(yscrollcommand=sb.set)
+        canvas.pack(side="left", fill="both", expand=True, padx=(8, 0), pady=6)
+        sb.pack(side="right", fill="y")
+        self.checks = []          # (tk.BooleanVar, label, path, status_label)
+        bar = ttk.Frame(lf); bar.pack(fill="x", padx=8, pady=(0, 6))
+        ttk.Button(bar, text="Select all", command=lambda: self.set_all(True)).pack(side="left")
+        ttk.Button(bar, text="Select none", command=lambda: self.set_all(False)).pack(side="left", padx=6)
+
+        # --- options ---
+        opts = ttk.Frame(root); opts.pack(fill="x", **pad)
+        self.engine = tk.StringVar(value="darktable")
+        self.mode = tk.StringVar(value="enblend")
+        self.fmt = tk.StringVar(value="jpg")
+        e = ttk.Labelframe(opts, text="RAW engine")
+        e.pack(side="left", padx=(0, 10))
+        import shutil
+        self.has_dt = bool(shutil.which('darktable-cli'))
+        if self.has_dt:
+            ttk.Radiobutton(e, text="darktable (best look)", variable=self.engine, value="darktable").pack(anchor="w")
+        else:
+            self.engine.set("dcraw")
+        ttk.Radiobutton(e, text="dcraw/libraw -a (portable)", variable=self.engine, value="dcraw").pack(anchor="w")
+        if not self.has_dt:
+            ttk.Label(e, text="darktable-cli not found on this system", foreground=MUT).pack(anchor="w")
+        m = ttk.Labelframe(opts, text="Blend"); m.pack(side="left", padx=(0, 10))
+        ttk.Radiobutton(m, text="enblend (crisp)", variable=self.mode, value="enblend").pack(anchor="w")
+        ttk.Radiobutton(m, text="feather (no seams)", variable=self.mode, value="blend").pack(anchor="w")
+        f = ttk.Labelframe(opts, text="Format"); f.pack(side="left")
+        ttk.Radiobutton(f, text="jpg (recommended)", variable=self.fmt, value="jpg").pack(anchor="w")
+        ttk.Radiobutton(f, text="tif 8-bit lossless", variable=self.fmt, value="tif8").pack(anchor="w")
+
+        # --- output folder ---
+        row = ttk.Frame(root); row.pack(fill="x", **pad)
+        ttk.Label(row, text="Output folder:").pack(side="left")
+        self.out_var = tk.StringVar(value=os.path.expanduser("~/Pictures/360/panoramas_out"))
+        ttk.Entry(row, textvariable=self.out_var).pack(side="left", fill="x", expand=True, padx=6)
+        ttk.Button(row, text="Browse…", command=self.pick_out).pack(side="left")
+
+        # --- run / progress ---
+        run = ttk.Frame(root); run.pack(fill="x", **pad)
+        self.start_btn = ttk.Button(run, text="START BATCH", command=self.start)
+        self.start_btn.pack(side="left")
+        self.open_btn = ttk.Button(run, text="Open output", command=self.open_out, state="disabled")
+        self.open_btn.pack(side="left", padx=8)
+        self.status = tk.StringVar(value="")
+        ttk.Label(run, textvariable=self.status).pack(side="left", padx=6)
+        self.prog = ttk.Progressbar(root, maximum=100)
+        self.prog.pack(fill="x", padx=10, pady=(2, 8))
+
+        # --- log tail ---
+        self.log = scrolledtext.ScrolledText(root, height=7, bg="#181825", fg=MUT,
+                                             insertbackground=FG, relief="flat")
+        self.log.pack(fill="x", padx=10, pady=(0, 10))
+
+        self.q = queue.Queue()
+        self.running = False
+        root.after(150, self.poll)
+        self.scan()
+
+    # ---------- UI helpers ----------
+    def logline(self, s):
+        self.log.configure(state="normal")
+        self.log.insert("end", time.strftime("%H:%M:%S  ") + s + "\n")
+        self.log.see("end")
+        self.log.configure(state="disabled")
+
+    def pick_parent(self):
+        d = filedialog.askdirectory(initialdir=self.parent_var.get() or os.path.expanduser("~"))
+        if d:
+            self.parent_var.set(d)
+            if not self.out_var.get() or "panoramas_out" in self.out_var.get():
+                self.out_var.set(os.path.join(d, "panoramas_out"))
+            self.scan()
+
+    def pick_out(self):
+        d = filedialog.askdirectory(initialdir=self.out_var.get() or self.parent_var.get())
+        if d:
+            self.out_var.set(d)
+
+    def set_all(self, val):
+        for c, *_ in self.checks:
+            c.set(val)
+
+    def scan(self):
+        for w in self.list_frame.winfo_children():
+            w.destroy()
+        self.checks = []
+        parent = self.parent_var.get()
+        found = find_shoots(parent) if parent else []
+        for label, path in found:
+            var = tk.BooleanVar(value=True)
+            row = ttk.Frame(self.list_frame); row.pack(fill="x", padx=4, pady=1)
+            ttk.Checkbutton(row, text=label, variable=var).pack(side="left")
+            stat = tk.Label(row, text="", bg=BG, fg=MUT, width=22, anchor="w")
+            stat.pack(side="right")
+            self.checks.append((var, label, path, stat))
+        if not found:
+            ttk.Label(self.list_frame, text=f"No complete shoots found under:\n{parent}",
+                      foreground=MUT).pack(anchor="w", padx=8, pady=8)
+        self.status.set(f"{len(found)} shoot(s) found")
+
+    # ---------- batch ----------
+    def start(self):
+        if self.running:
+            return
+        sel = [(label, path) for c, label, path, _ in self.checks if c.get()]
+        if not sel:
+            self.status.set("Nothing selected"); return
+        outdir = self.out_var.get().strip()
+        if not outdir:
+            self.status.set("Pick an output folder"); return
+        os.makedirs(outdir, exist_ok=True)
+        self.running = True
+        self.start_btn.configure(state="disabled", text="Running…")
+        self.open_btn.configure(state="disabled")
+        self.prog.configure(maximum=len(sel), value=0)
+        self.prog["orient"] = "horizontal"
+        ext = "tif" if self.fmt.get() == "tif8" else "jpg"
+        threading.Thread(target=self.worker, args=(sel, outdir, ext), daemon=True).start()
+
+    def worker(self, sel, outdir, ext):
+        logdir = os.path.join(outdir, ".logs"); os.makedirs(logdir, exist_ok=True)
+        env = dict(os.environ, RAW_ENGINE=self.engine.get(), MODE=self.mode.get(),
+                   OPT_PTO=os.environ.get("OPT_PTO", os.path.join(HERE, "examples", "insta360_pro.geometry.pto")))
+        ok = fail = 0
+        for label, path in sel:
+            name = os.path.basename(path)
+            out = os.path.join(outdir, f"{name}.{ext}")
+            logp = os.path.join(logdir, f"{name}.log")
+            self.q.put(("item", label, "running"))
+            self.q.put(("log", f"> {name}: {self.engine.get()}/{self.mode.get()}/.{ext}"))
+            t0 = time.time()
+            try:
+                with open(logp, "wb") as lf:
+                    rc = subprocess.call(["bash", STITCH, path, out],
+                                         env=env, stdout=lf, stderr=subprocess.STDOUT, cwd=HERE)
+            except Exception as e:
+                rc, _ = 1, self.q.put(("log", f"launch error: {e}"))
+            if rc == 0 and os.path.isfile(out):
+                ok += 1
+                self.q.put(("item", label, "ok"))
+                self.q.put(("log", f"< {name} done in {time.time()-t0:.0f}s -> {out}"))
+            else:
+                fail += 1
+                tail = ""
+                try:
+                    tail = " | ".join(open(logp, errors="replace").read().splitlines()[-3:])
+                except OSError:
+                    pass
+                self.q.put(("item", label, f"FAIL rc={rc}"))
+                self.q.put(("log", f"! {name} FAILED (rc={rc}) log: {logp}"))
+                if tail:
+                    self.q.put(("log", f"  tail: {tail}"))
+            self.q.put(("progress", 1))
+        self.q.put(("done", ok, fail, outdir))
+
+    def poll(self):
+        try:
+            while True:
+                msg = self.q.get_nowait()
+                kind = msg[0]
+                if kind == "progress":
+                    self.prog["value"] += 1
+                elif kind == "log":
+                    self.logline(msg[1])
+                elif kind == "item":
+                    for c, label, path, stat in self.checks:
+                        if label == msg[1]:
+                            st = msg[2]
+                            stat.configure(text={"running": "stitching…", "ok": "✓ done"}.get(st, st),
+                                           fg={"running": ACCENT, "ok": OKC}.get(st, BAD))
+                            break
+                elif kind == "done":
+                    ok, fail, outdir = msg[1], msg[2], msg[3]
+                    self.running = False
+                    self.start_btn.configure(state="normal", text="START BATCH")
+                    self.open_btn.configure(state="normal")
+                    self.status.set(f"Batch complete — {ok} ok, {fail} failed")
+                    if fail == 0:
+                        self.q.put(("noop",))
+        except queue.Empty:
+            pass
+        self.root.after(150, self.poll)
+
+    def open_out(self):
+        d = self.out_var.get()
+        if d and os.path.isdir(d):
+            subprocess.Popen(["xdg-open", d])
+
+if __name__ == "__main__":
+    root = tk.Tk()
+    App(root)
+    root.mainloop()

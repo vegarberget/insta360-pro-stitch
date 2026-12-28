@@ -1,2 +1,5 @@
 __pycache__/
 *.pyc
+flatpak/.build/
+flatpak/repo/
+flatpak/*.flatpakref

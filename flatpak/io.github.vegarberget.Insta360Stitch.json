@@ -1,0 +1,388 @@
+{
+    "app-id": "io.github.vegarberget.Insta360Stitch",
+    "runtime": "org.freedesktop.Platform",
+    "runtime-version": "26.08",
+    "sdk": "org.freedesktop.Sdk",
+    "command": "insta360-stitch-gui",
+    "separate-locales": false,
+    "finish-args": [
+        "--share=ipc",
+        "--socket=fallback-x11",
+        "--device=dri",
+        "--filesystem=home"
+    ],
+    "cleanup": [
+        "/include",
+        "/lib/pkgconfig",
+        "/share/man",
+        "/share/doc",
+        "*.la",
+        "*.a"
+    ],
+    "modules": [
+        "shared-modules/glu/glu-9.json",
+        "shared-modules/glew/glew.json",
+        {
+            "name": "boost",
+            "rm-configure": true,
+            "sources": [
+                {
+                    "type": "archive",
+                    "url": "https://downloads.sourceforge.net/project/boost/boost/1.68.0/boost_1_68_0.tar.bz2",
+                    "sha256": "7f6130bc3cf65f56a618888ce9d5ea704fa10b462be126ad053e80e553d6d8b7"
+                }
+            ],
+            "build-system": "simple",
+            "build-commands": [
+                "./bootstrap.sh --prefix=/app --with-libraries=system,thread,filesystem,program_options,date_time,regex,iostreams",
+                "./b2 install -j $FLATPAK_BUILDDIRS"
+            ],
+            "cleanup": [
+                "/bin",
+                "/lib/libboost_*.a"
+            ]
+        },
+        {
+            "name": "libpano13",
+            "buildsystem": "cmake-ninja",
+            "builddir": true,
+            "config-opts": [
+                "-DCMAKE_BUILD_TYPE=RelWithDebInfo"
+            ],
+            "sources": [
+                {
+                    "type": "archive",
+                    "url": "https://download.sourceforge.net/project/panotools/libpano13/libpano13-2.9.23/libpano13-2.9.23_rc1.tar.gz",
+                    "sha256": "e7c076d37a14c39434962115e47ddbe18452ca3de5ce40e2aaefa7cf5815ea28"
+                }
+            ]
+        },
+        {
+            "name": "ilmbase",
+            "sources": [
+                {
+                    "type": "archive",
+                    "url": "https://github.com/openexr/openexr/releases/download/v2.3.0/ilmbase-2.3.0.tar.gz",
+                    "sha256": "456978d1a978a5f823c7c675f3f36b0ae14dba36638aeaa3c4b0e784f12a3862"
+                }
+            ],
+            "config-opts": [
+                "--enable-shared",
+                "--disable-static"
+            ]
+        },
+        {
+            "name": "openexr",
+            "sources": [
+                {
+                    "type": "archive",
+                    "url": "https://github.com/openexr/openexr/releases/download/v2.3.0/openexr-2.3.0.tar.gz",
+                    "sha256": "fd6cb3a87f8c1a233be17b94c74799e6241d50fc5efd4df75c7a4b9cf4e25ea6"
+                },
+                {
+                    "type": "patch",
+                    "path": "patches/openexr-no-docs.patch"
+                }
+            ],
+            "config-opts": [
+                "--enable-shared",
+                "--disable-static"
+            ]
+        },
+        {
+            "name": "vigra",
+            "buildsystem": "cmake-ninja",
+            "builddir": true,
+            "config-opts": [
+                "-DCMAKE_POLICY_VERSION_MINIMUM=3.5",
+                "-DWITH_OPENEXR=1"
+            ],
+            "sources": [
+                {
+                    "type": "archive",
+                    "url": "https://github.com/ukoethe/vigra/archive/refs/tags/Version-1-11-2.tar.gz",
+                    "sha256": "4841936f5c3c137611ec782e293d961df29d3b5b70ade8cb711374de0f4cb5d3"
+                }
+            ]
+        },
+        {
+            "name": "exiv2",
+            "buildsystem": "cmake-ninja",
+            "builddir": true,
+            "config-opts": [
+                "-DCMAKE_BUILD_TYPE=RelWithDebInfo"
+            ],
+            "sources": [
+                {
+                    "type": "archive",
+                    "url": "https://github.com/Exiv2/exiv2/releases/download/v0.27.7/exiv2-0.27.7-Source.tar.gz",
+                    "sha256": "70629dc27e3d4dd5c3fa91afbea93166d338b1de284e6a4c44bbf9dcfe7bbc6d"
+                }
+            ]
+        },
+        {
+            "name": "gsl",
+            "config-opts": [
+                "--enable-shared",
+                "--disable-static"
+            ],
+            "sources": [
+                {
+                    "type": "archive",
+                    "url": "https://mirror.cs.odu.edu/gnu/gsl/gsl-2.5.tar.gz",
+                    "sha256": "0460ad7c2542caaddc6729762952d345374784100223995eb14d614861f2258d"
+                }
+            ]
+        },
+        {
+            "name": "enblend",
+            "buildsystem": "cmake-ninja",
+            "builddir": true,
+            "config-opts": [
+                "-DCMAKE_POLICY_VERSION_MINIMUM=3.5",
+                "-DENABLE_OPENMP=on"
+            ],
+            "sources": [
+                {
+                    "type": "archive",
+                    "url": "https://download.sourceforge.net/project/enblend/enblend-enfuse/enblend-enfuse-4.2/enblend-enfuse-4.2.tar.gz",
+                    "sha256": "8703e324939ebd70d76afd350e56800f5ea2c053a040a5f5218b2a1a4300bd48"
+                },
+                {
+                    "type": "patch",
+                    "paths": [
+                        "patches/enblend-cmake.patch",
+                        "patches/enblend-dl.patch",
+                        "patches/enblend-cxx.patch"
+                    ]
+                }
+            ]
+        },
+        {
+            "name": "libraw",
+            "buildsystem": "cmake-ninja",
+            "builddir": true,
+            "config-opts": [
+                "-DCMAKE_BUILD_TYPE=RelWithDebInfo",
+                "-DLIBRAW_PROGS=ON"
+            ],
+            "sources": [
+                {
+                    "type": "archive",
+                    "url": "https://www.libraw.org/data/LibRaw-0.21.4.tar.gz",
+                    "sha256": "6be43f19397e43214ff56aab056bf3ff4925ca14012ce5a1538a172406a09e63"
+                }
+            ]
+        },
+        {
+            "name": "imagemagick",
+            "config-opts": [
+                "--without-x",
+                "--without-perl",
+                "--without-magick-plus-plus",
+                "--without-openmp",
+                "--disable-docs",
+                "--with-modules"
+            ],
+            "sources": [
+                {
+                    "type": "archive",
+                    "url": "https://download.imagemagick.org/ImageMagick/download/releases/ImageMagick-7.1.2-11.tar.xz",
+                    "sha256": "9448f8a1159c9b14e3e1b9d8eab1a6ddf88d26e1f888a34cef430c756e4e6e1e"
+                }
+            ]
+        },
+        {
+            "name": "tcl",
+            "subdir": "unix",
+            "sources": [
+                {
+                    "type": "archive",
+                    "url": "https://prdownloads.sourceforge.net/tcl/tcl8.6.16-src.tar.gz",
+                    "sha256": "91cb8fa61771c63c262efb553059b7c7ad6757afa5857af6265e4b0bdc2a14a5"
+                }
+            ],
+            "cleanup": [
+                "/bin/*",
+                "/man"
+            ]
+        },
+        {
+            "name": "tk",
+            "subdir": "unix",
+            "sources": [
+                {
+                    "type": "archive",
+                    "url": "https://prdownloads.sourceforge.net/tcl/tk8.6.16-src.tar.gz",
+                    "sha256": "be9f94d3575d4b3099d84bc3c10de8994df2d7aa405208173c709cc404a7e5fe"
+                }
+            ],
+            "cleanup": [
+                "/bin/wish*",
+                "/man"
+            ]
+        },
+        {
+            "name": "python3",
+            "build-options": {
+                "env": {
+                    "LDFLAGS": "-Wl,-rpath,/app/lib"
+                }
+            },
+            "config-opts": [
+                "--with-ensurepip=install",
+                "--enable-loadable-sqlite-extensions"
+            ],
+            "post-install": [
+                "mv /app/bin/python3.12 /app/bin/python3 || true"
+            ],
+            "sources": [
+                {
+                    "type": "archive",
+                    "url": "https://www.python.org/ftp/python/3.12.11/Python-3.12.11.tar.xz",
+                    "sha256": "c30bb24b7f1e9a19b11b55a546434f74e739bb4c271a3e3a80ff4380d49f7adb"
+                }
+            ],
+            "cleanup": [
+                "/bin/2to3*",
+                "/bin/idle*",
+                "/bin/pip*",
+                "/bin/pydoc*",
+                "/lib/python3.12/test",
+                "/lib/python3.12/idlelib",
+                "/lib/python3.12/turtle.py",
+                "/lib/python3.12/turtledemo",
+                "/share"
+            ]
+        },
+        {
+            "name": "python-modules",
+            "buildsystem": "simple",
+            "build-commands": [
+                "python3 -m pip install --verbose --exists-action=i --no-index --find-links=\"file://${PWD}\" --prefix=${FLATPAK_DEST} -r requirements.txt --no-cache-dir"
+            ],
+            "sources": [
+                {
+                    "type": "file",
+                    "path": "requirements.txt"
+                },
+                {
+                    "type": "file",
+                    "only-arches": [
+                        "x86_64"
+                    ],
+                    "url": "https://files.pythonhosted.org/packages/8c/3d/1e1db36cfd41f895d266b103df00ca5b3cbe965184df824dec5c08c6b803/numpy-2.2.6-cp312-cp312-manylinux_2_17_x86_64.manylinux2014_x86_64.whl",
+                    "sha256": "fd83c01228a688733f1ded5201c678f0c53ecc1006ffbc404db9f7a899ac6249"
+                },
+                {
+                    "type": "file",
+                    "only-arches": [
+                        "aarch64"
+                    ],
+                    "url": "https://files.pythonhosted.org/packages/f8/35/8c80729f1ff76b3921d5c9487c7ac3de9b2a103b1cd05e905b3090513510/numpy-2.2.6-cp312-cp312-manylinux_2_17_aarch64.manylinux2014_aarch64.whl",
+                    "sha256": "f2618db89be1b4e05f7a1a847a9c1c0abd63e63a1607d892dd54668dd92faf87"
+                },
+                {
+                    "type": "file",
+                    "only-arches": [
+                        "x86_64"
+                    ],
+                    "url": "https://files.pythonhosted.org/packages/37/63/6f18cf6b25aca818c5432317f9c9db3ee87d9f03d576d1e5953910429be3/opencv_python_headless-5.1.0.95-cp37-abi3-manylinux2014_x86_64.manylinux_2_17_x86_64.whl",
+                    "sha256": "93cc83677f07791a9d3284bb6b9bbf7c2ffcca05aabcee239e68ca4abaf50aa1"
+                },
+                {
+                    "type": "file",
+                    "only-arches": [
+                        "aarch64"
+                    ],
+                    "url": "https://files.pythonhosted.org/packages/8c/2a/e42c34358d69a26bd5e88ba9241437c58b78876cf0d13ecc09df9042ed4f/opencv_python_headless-5.1.0.95-cp37-abi3-manylinux2014_aarch64.manylinux_2_17_aarch64.whl",
+                    "sha256": "58835db7491d6564e816c4fbbedffe72afa3976dc19ccd7439916ec0e534f6c2"
+                }
+            ]
+        },
+        {
+            "name": "hugin",
+            "buildsystem": "cmake-ninja",
+            "builddir": true,
+            "sources": [
+                {
+                    "type": "archive",
+                    "url": "https://download.sourceforge.net/project/hugin/hugin/hugin-2026.0/hugin-2026.0.0.tar.bz2",
+                    "sha256": "61de89179d97c2b601b4636ba17dfdcf25d423e75f6ad50f86acbdd9bff4dde4"
+                }
+            ],
+            "post-install": [
+                "rm -f /app/bin/hugin /app/bin/hugin_ic.exe /app/bin/PTBatcherGUI /app/bin/calibrate_lens_gui /app/bin/hugin_cpfind /app/bin/pto_gen /app/bin/pto_gen",
+                "rm -rf /app/share/applications /app/share/icons /app/share/metainfo /app/share/hugin/data/masks /app/share/doc",
+                "true"
+            ]
+        },
+        {
+            "name": "insta360-stitch",
+            "buildsystem": "simple",
+            "build-commands": [
+                "mkdir -p ${FLATPAK_DEST}/share/insta360-stitch/examples",
+                "install -m644 stitch_insta360.sh i360_phot.py i360_mask.py i360_blend.py blobgate.py qc_pano.py rig6.json phot_calib.pto ${FLATPAK_DEST}/share/insta360-stitch/",
+                "install -m644 examples/*.pto ${FLATPAK_DEST}/share/insta360-stitch/examples/",
+                "install -m644 insta360-stitch-gui.py ${FLATPAK_DEST}/share/insta360-stitch/",
+                "install -Dm755 flatpak/launcher.sh ${FLATPAK_DEST}/bin/insta360-stitch-gui",
+                "install -Dm644 flatpak/io.github.vegarberget.Insta360Stitch.desktop ${FLATPAK_DEST}/share/applications/io.github.vegarberget.Insta360Stitch.desktop",
+                "install -Dm644 flatpak/icon.svg ${FLATPAK_DEST}/share/icons/hicolor/scalable/apps/io.github.vegarberget.Insta360Stitch.svg"
+            ],
+            "sources": [
+                {
+                    "type": "file",
+                    "path": "../stitch_insta360.sh"
+                },
+                {
+                    "type": "file",
+                    "path": "../i360_phot.py"
+                },
+                {
+                    "type": "file",
+                    "path": "../i360_mask.py"
+                },
+                {
+                    "type": "file",
+                    "path": "../i360_blend.py"
+                },
+                {
+                    "type": "file",
+                    "path": "../blobgate.py"
+                },
+                {
+                    "type": "file",
+                    "path": "../qc_pano.py"
+                },
+                {
+                    "type": "file",
+                    "path": "../rig6.json"
+                },
+                {
+                    "type": "file",
+                    "path": "../phot_calib.pto"
+                },
+                {
+                    "type": "file",
+                    "path": "../examples/insta360_pro.geometry.pto"
+                },
+                {
+                    "type": "file",
+                    "path": "../insta360-stitch-gui.py"
+                },
+                {
+                    "type": "file",
+                    "path": "launcher.sh"
+                },
+                {
+                    "type": "file",
+                    "path": "io.github.vegarberget.Insta360Stitch.desktop"
+                },
+                {
+                    "type": "file",
+                    "path": "icon.svg"
+                }
+            ]
+        }
+    ]
+}
