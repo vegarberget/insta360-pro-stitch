@@ -40,11 +40,11 @@ MODE=$(zenity --list --title="Blend mode" --column="Pick" --column="Note" \
   enblend "seam-cutting, crispest (default)" blend "feathered, no seams, softer near field" \
   --width=600 --height=200) || exit 0
 FMT=$(zenity --list --title="Output format" --column="Pick" --column="Note" \
-  "tif16" "TIFF 16-bit LZW — lossless, best for close inspection" \
+  "jpg"   "JPEG quality 92 — small, with GPano viewer tags (RECOMMENDED)" \
   "tif8"  "TIFF 8-bit LZW — lossless, half the size" \
-  "jpg"   "JPEG quality 92 — small, with GPano viewer tags" \
+  "tif16" "TIFF 16-bit LZW — EXPERIMENTAL: 16-bit layers raise enblend blob risk" \
   --width=640 --height=230) || exit 0
-case "${FMT:-tif16}" in
+case "${FMT:-jpg}" in
   tif16) EXT=tif; BPPV=16 ;;
   tif8)  EXT=tif; BPPV=8  ;;
   jpg)   EXT=jpg; BPPV=8  ;;
@@ -56,7 +56,7 @@ Output: $OUTDIR" || exit 0
 
 ok=0; fail=0; failed=""
 LOGDIR="$OUTDIR/.logs"; mkdir -p "$LOGDIR"
-exec 3> >(zenity --progress --pulsate --title="Stitching")
+exec 3> >(zenity --progress --pulsate --title="Stitching" 2>/dev/null)
 n=0
 IFS='|' read -ra SELS <<< "$SELECTED"
 NSEL=${#SELS[@]}
@@ -67,7 +67,7 @@ while IFS= read -r line; do
   name="$(basename "$d")"; [ "$d" = "$PARENT" ] && name="$(basename "$PARENT")"
   n=$((n+1))
   out="$OUTDIR/${name}.${EXT}"
-  echo "#[$n/$NSEL] $name" >&3
+  echo "#[$n/$NSEL] $name" >&3 2>/dev/null || true
   RAW_ENGINE="${ENGINE:-darktable}" MODE="${MODE:-enblend}" BPP="$BPPV" \
   OPT_PTO="${OPT_PTO:-$HERE/examples/insta360_pro.geometry.pto}" \
   bash "$STITCH" "$d" "$out" >"$LOGDIR/$name.log" 2>&1
@@ -76,9 +76,9 @@ while IFS= read -r line; do
   else
     fail=$((fail+1)); failed+="  $name (log: $LOGDIR/$name.log)\n"
   fi
-  echo "$((n*100/NSEL))" >&3
+  echo "$((n*100/NSEL))" >&3 2>/dev/null || true
 done <<< "$SELECTED"
-echo "100" >&3
-exec 3>&-
+echo "100" >&3 2>/dev/null || true
+exec 3>&- 2>/dev/null || true
 zenity --info --title="Batch complete" --text="OK: $ok   Failed: $fail$( [ -n "$failed" ] && printf '\n\n%b' "$failed" )
 Output: $OUTDIR" && xdg-open "$OUTDIR" 2>/dev/null || true
