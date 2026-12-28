@@ -29,6 +29,9 @@ for i,l in enumerate(ilines):
     im=cv2.imread(src,cv2.IMREAD_UNCHANGED)
     if im is None: sys.exit(f'missing source for lens{i} in {srcdir}')
     mx=np.iinfo(im.dtype).max if im.dtype.kind=='u' else 1.0
-    out=(im.astype(np.float32)*corr[...,None]).clip(0,mx).astype(im.dtype)
+    if im.ndim==2:
+        print(f'WARNING lens{i}: source is grayscale {im.shape} — converting (darktable produced mono?)',file=sys.stderr)
+        im=cv2.cvtColor(im,cv2.COLOR_GRAY2BGR) if im.dtype==np.uint8 else cv2.cvtColor((im/257).astype(np.uint8),cv2.COLOR_GRAY2BGR).astype(np.uint16)*257
+    out=(im.astype(np.float32)*corr[...,None] if im.ndim==3 else im.astype(np.float32)*corr).clip(0,mx).astype(im.dtype)
     if not cv2.imwrite(f'{outdir}/lens{i}.tif',out): sys.exit(f'imwrite failed lens{i}')
 print('baked clamped vignetting ->',outdir)

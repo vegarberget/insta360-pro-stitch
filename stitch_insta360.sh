@@ -12,18 +12,31 @@ DIR="${1:?usage: stitch_insta360.sh <dir-with-origin_N.dng> [out.jpg]}"
 OUT="${2:-$DIR/pano.jpg}"
 MODE="${MODE:-enblend}"          # enblend | blend
 CFG="${DTCFG:-/tmp/dtconf}"
+HERE="$(cd "$(dirname "$0")" && pwd)"
 RIG="${RIG:-$HERE/rig6.json}"
 PY="${STITCHPY:-python3}"
-HERE="$(cd "$(dirname "$0")" && pwd)"
+if ! "$PY" -c 'import cv2' 2>/dev/null; then
+  if [ -x "$HERE/.venv/bin/python" ]; then PY="$HERE/.venv/bin/python";
+  else echo "ERROR: $PY lacks cv2 — install python-opencv or set STITCHPY to a python with cv2+numpy" >&2; exit 1; fi
+fi
 TMP="$(mktemp -d /tmp/i360.XXXX)"
 BPP="${BPP:-8}"                  # BPP=16 -> lossless 16-bit chain (set OUT to .tif; no JPEG step)
-mkdir -p "$TMP/src"
+SRC="$TMP/src"
+ENGINE="${RAW_ENGINE:-darktable}"    # darktable | dcraw (libraw dcraw_emu)
+mkdir -p "$SRC"
+DEP=$([ "${BPP:-8}" = 16 ] && echo 16 || echo 8)
 for i in 0 1 2 3 4 5; do
-  darktable-cli "$DIR/origin_$i.dng" "$TMP/raw$i.tif" --apply-custom-presets false --core --configdir "$CFG" \
-    --conf "plugins/imageio/format/tiff/bpp=$BPP" >/dev/null 2>&1
-  magick "$TMP/raw$i.tif" -rotate -90 "$TMP/src/lens$i.tif"
+  if [ "$ENGINE" = dcraw ]; then
+    # -a (average-whiteness WB): Insta360 Pro DNG as-shot WB tags are unreliable
+    # for libraw (default gives a ~50-level green cast; camera WB ~5; average ~1).
+    dcraw_emu -a -T -Z - "$DIR/origin_$i.dng" > "$TMP/raw$i.tif" 2>/dev/null
+  else
+    darktable-cli "$DIR/origin_$i.dng" "$TMP/raw$i.tif" --apply-custom-presets false --core --configdir "$CFG" \
+      --conf "plugins/imageio/format/tiff/bpp=$BPP" >/dev/null 2>&1
+  fi
+  magick "$TMP/raw$i.tif" -rotate -90 -depth "$DEP" "$SRC/lens$i.tif"
 done
-SRC="$TMP/src"   # circular masking (blend mode) happens after the photometric bake
+# circular masking (blend mode) happens after the photometric bake
 python3 - "$RIG" "$TMP/base.pto" "$SRC" <<'EOF'
 import json,sys
 rig=json.load(open(sys.argv[1])); pto=sys.argv[2]; src=sys.argv[3]
@@ -39,7 +52,7 @@ EOF
 # pin a known-good optimized project (paths get rewritten):
 #   OPT_PTO=examples/insta360_pro.geometry.pto stitch_insta360.sh ...
 if [ -n "${OPT_PTO:-}" ]; then
-  sed "s|/tmp/stage/tif3/|$SRC/|g" "$OPT_PTO" > "$TMP/opt.pto"
+  sed -e 's|n"[-/A-Za-z0-9._]*lens\([0-5]\)\.tif"|n"'"$SRC"'/lens\1.tif"|g' "$OPT_PTO" > "$TMP/opt.pto"
 else
   cpfind --prealigned -o "$TMP/cp.pto" "$TMP/base.pto" 2>/dev/null
   cpclean -o "$TMP/cp.pto" "$TMP/cp.pto" 2>/dev/null
@@ -72,6 +85,7 @@ else
   FIN="$TMP/phot"
 fi
 sed -e "s|$SRC/|$FIN/|g" \
+    -e 's|n"[-/A-Za-z0-9._]*lens\([0-5]\)\.tif"|n"'"$FIN"'/lens\1.tif"|g' \
     -e "s|Vb[-0-9.e+]* Vc[-0-9.e+]* Vd[-0-9.e+]*|Vb0 Vc0 Vd0|g" "$TMP/optpv.pto" > "$TMP/final.pto"
 nona -o "$TMP/st_" "$TMP/final.pto"
 if [ "$MODE" = blend ]; then
@@ -82,7 +96,7 @@ else
   # slightly differently; outputs vary at ~10 gray levels. Not a bug; re-run and
   # keep the best roll if one pass bothers you. multiband settings unchanged.
   if [[ "$OUT" == *.tif* ]]; then
-    mv "$TMP/enb.tif" "$OUT"     # keep 16-bit lossless (use with BPP=16)
+    magick "$TMP/enb.tif" -compress lzw -define tiff:predictor=2 "$OUT"  # lossless LZW TIFF (8- or 16-bit per BPP)
   else
     magick "$TMP/enb.tif" -quality 92 "$TMP/out.jpg"   # real .jpg extension: magick infers format from it
     mv "$TMP/out.jpg" "$OUT"
