@@ -40,12 +40,10 @@ MODE=$(zenity --list --title="Blend mode" --column="Pick" --column="Note" \
   enblend "seam-cutting, crispest (default)" blend "feathered, no seams, softer near field" \
   --width=600 --height=200) || exit 0
 FMT=$(zenity --list --title="Output format" --column="Pick" --column="Note" \
-  "jpg"   "JPEG quality 92 — small, with GPano viewer tags (RECOMMENDED)" \
-  "tif8"  "TIFF 8-bit LZW — lossless, half the size" \
-  "tif16" "TIFF 16-bit LZW — EXPERIMENTAL: 16-bit layers raise enblend blob risk" \
-  --width=640 --height=230) || exit 0
+  "jpg"  "JPEG quality 92 — small, with GPano viewer tags (RECOMMENDED)" \
+  "tif8" "TIFF 8-bit LZW — lossless, further editing" \
+  --width=640 --height=200) || exit 0
 case "${FMT:-jpg}" in
-  tif16) EXT=tif; BPPV=16 ;;
   tif8)  EXT=tif; BPPV=8  ;;
   jpg)   EXT=jpg; BPPV=8  ;;
 esac
