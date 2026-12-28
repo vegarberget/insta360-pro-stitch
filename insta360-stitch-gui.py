@@ -61,13 +61,13 @@ class App:
 
         # --- shoot checklist ---
         lf = ttk.Labelframe(root, text="Shoots (a folder is listed when origin_0..5.dng are all present)")
-        lf.pack(fill="both", expand=True, **pad)
+        lf.pack(fill="x", **pad)
         canvas = tk.Canvas(lf, bg=BG, highlightthickness=0)
         sb = ttk.Scrollbar(lf, orient="vertical", command=canvas.yview)
         self.list_frame = ttk.Frame(canvas)
         self.list_frame.bind("<Configure>", lambda e: canvas.configure(scrollregion=canvas.bbox("all")))
         canvas.create_window((0, 0), window=self.list_frame, anchor="nw")
-        canvas.configure(yscrollcommand=sb.set)
+        canvas.configure(yscrollcommand=sb.set, height=190)
         canvas.pack(side="left", fill="both", expand=True, padx=(8, 0), pady=6)
         sb.pack(side="right", fill="y")
         self.checks = []          # (tk.BooleanVar, label, path, status_label)
@@ -119,7 +119,7 @@ class App:
         # --- log tail ---
         self.log = scrolledtext.ScrolledText(root, height=7, bg="#181825", fg=MUT,
                                              insertbackground=FG, relief="flat")
-        self.log.pack(fill="x", padx=10, pady=(0, 10))
+        self.log.pack(fill="both", expand=True, padx=10, pady=(0, 10))
 
         self.q = queue.Queue()
         self.running = False
