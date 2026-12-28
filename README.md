@@ -100,6 +100,28 @@ show at the horizon.
 | `phot_calib.pto` | pinned vignette fit (scene sample) |
 | `examples/` | pinned geometry + fitted-calib examples |
 
+## Engine choice (measured on a real Insta360 Pro winter set)
+
+| | darktable ≥5.6 (host) | dcraw/libraw `-a` |
+|---|---|---|
+| snow white balance | neutral cool (+1.6) | neutral (−0.3) |
+| look | cool blue-shadow snow, protected highlights | slightly warm, harder sun clipping |
+| portability | needs modern darktable (Debian trixie's 5.0.x renders this camera MONOCHROME — bug) | works anywhere libraw ≥0.21 exists |
+
+`RAW_ENGINE=dcraw` automatically adds `-a` (average-whiteness WB): Insta360 Pro
+DNG as-shot WB tags are wrong for libraw — default gives a ~50-level green cast.
+
+## Container
+
+```bash
+podman build -t insta360-stitch .
+podman run --rm -v "$SHOOT:/in:ro" -v "$OUTDIR:/out" insta360-stitch   # pano.jpg lands in $OUTDIR
+# tune via -e: OUT=/out/pano.tif RAW_ENGINE=dcraw MODE=blend BPP=16
+```
+Verified host-vs-container output parity (mean within 0.1 level). The container
+defaults to `RAW_ENGINE=dcraw` because of the trixie darktable mono bug above.
+A zenity GUI for batch folders (`insta360-stitch-gui.sh`) is provided for desktop use.
+
 ## License
 
 MIT — see LICENSE.
