@@ -271,9 +271,9 @@ def apply_ui_scale(root):
     if s is None:
         # HiDPI laptop panel (wide physical screen under XWayland
         # zero-scaling): plain Tk metrics are unreadably small there.
-        # 3x requested; override with INSTA360_UI_SCALE (must be passed as
+        # Override with INSTA360_UI_SCALE (must be passed as
         # flatpak run --env=INSTA360_UI_SCALE=... to reach the sandbox).
-        s = 3.0 if root.winfo_screenwidth() >= 2400 else 1.0
+        s = 2.0 if root.winfo_screenwidth() >= 2400 else 1.0
     if s != 1.0:
         root.tk.call("tk", "scaling", root.tk.call("tk", "scaling") * s)
         # Xft-backed Tk fonts here ignore 'tk scaling' entirely for px
