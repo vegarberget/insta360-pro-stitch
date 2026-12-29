@@ -123,6 +123,13 @@ sed -e "s|$SRC/|$FIN/|g" \
     -e 's|n"[-/A-Za-z0-9._]*lens\([0-5]\)\.tif"|n"'"$FIN"'/lens\1.tif"|g' \
     -e "s|Vb[-0-9.e+]* Vc[-0-9.e+]* Vd[-0-9.e+]*|Vb0 Vc0 Vd0|g" "$TMP/optpv.pto" > "$TMP/final.pto"
 nona -o "$TMP/st_" "$TMP/final.pto"
+# Overlap-driven photometric balance (per-lens auto-WB / flare / offset
+# differences cause the petal-ring blend boundaries; radial vignetting
+# cannot fix constant offsets). COLOR_MATCH=0 disables.
+if [ "${COLOR_MATCH:-1}" = 1 ]; then
+  "$PY" "$HERE/i360_colormatch.py" "$TMP/final.pto" "$TMP/st_" || \
+    echo "WARNING: colour match failed, blending uncorrected" >&2
+fi
 if [ "$MODE" = blend ]; then
   "$PY" "$HERE/i360_blend.py" "$TMP/st_" "$OUT"
 else
@@ -175,5 +182,5 @@ if [ -n "${AUTO_GRADE:-}" ]; then
   GRADED="${OUT%.tif}_graded.jpg"
   "$PY" "$HERE/grade_auto.py" "$OUT" "$GRADED" "${AUTO_GRADE_GAMMA:-0.45}"
 fi
-rm -rf "$TMP"
+[ -n "$KEEP_TMP" ] || rm -rf "$TMP"
 echo "done ($MODE): $OUT"
