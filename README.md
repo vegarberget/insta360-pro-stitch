@@ -100,6 +100,90 @@ show at the horizon.
 | `phot_calib.pto` | pinned vignette fit (scene sample) |
 | `examples/` | pinned geometry + fitted-calib examples |
 
+`GRADE=linear ./stitch_insta360.sh SHOOT out.tif` — **true 16-bit**: forces the
+dcraw engine with `-4` (scene-linear, no display curve), so the six lens layers
+enter nona/enblend carrying the full 12-bit sensor range. Grade the stitched
+file afterwards in darktable's scene-referred pipeline. Measured on a winter
+test set: after a +3 EV grading push, the linear lineage kept 40% more
+gradation levels in dark sky than any 8-bit/display lineage (where banding
+starts); enblend also rolled clean (true dither data seems kinder to its seam
+statistics than 16-bit-wrapped 8-bit, which is measurably blob-prone).
+`qc_pano.py` auto-detects linear renders (stretches the perceptual checks,
+reports physically-dark nadir shadows as informational).
+
+`DCRAW_WB` picks the dcraw white balance: `average` (default — whiteness
+average, superb on snow/overcast/daylight), `camera` (as-shot EXIF tags), or
+explicit 14.3 fixed-point multipliers (`DCRAW_WB="2048 1700 2048 1900"`).
+Average-WB assumes a neutral subject — **night / Milky-Way frames should use
+`camera`** (a black ground fools the average).
+
+`AUTO_GRADE=1` (with `GRADE=linear`) also writes `<out>_graded.jpg`: a neutral
+auto-grade of the linear master (white point p99.9, gamma `AUTO_GRADE_GAMMA`,
+default 0.45) for instant viewing/sharing — no S-curve, so sky gradients stay
+band-free. The 16-bit linear master is still kept for serious grading.
+
+Milky Way recipe: `GRADE=linear DCRAW_WB=camera AUTO_GRADE=1 ./stitch_insta360.sh SHOOT milky.tif`
+— then grade the master in darktable: exposure lift → denoise (scene-referred,
+before tone) → Sigmoid → 16-bit export.
+
+## Night sky & Milky Way
+
+A 360° night panorama is where this pipeline earns its keep: the sky gradient
+is exactly where 8-bit lineages band, and the six-lens blend is exactly where
+bad data handling shows as seams.
+
+**Shooting (Insta360 Pro):**
+- Longest exposure, lowest ISO that stays above read noise — typically 8–15 s
+  at ISO 1600–3200. RAW only, no in-camera enhancement.
+- **Set white balance manually** (e.g. 4000 K — warm enough for the galactic
+  core's dust, cool enough to keep airglow and the blue zenith natural).
+  Never AWB: each lens sees a different sky/ground ratio, so six lenses get
+  six different auto-WBs and the blend shows it as radial seams. A fixed K
+  value applies identical multipliers to all six.
+- The Pro triggers all shutters simultaneously, so stars don't ghost between
+  lenses. Moonless night; keep some dim foreground (hut, airglow, light
+  painting) so the nadir region has real features.
+- Expect the sun rule reversed: light pollution domes and moonrise will clip
+  just like the sun does in daytime — that is physics, QC reports them
+  informationally.
+
+**Stitching — keep everything in scene-linear:**
+
+```
+GRADE=linear DCRAW_WB=camera AUTO_GRADE=1 ./stitch_insta360.sh SHOOT milky.tif
+```
+
+- `GRADE=linear` — dcraw `-4`: the six layers enter nona/enblend carrying the
+  untouched 12-bit sensor range, no display curve anywhere in the blend.
+  Measured on a real set: after a +3 EV grading push the linear lineage holds
+  ~40 gradation levels in dark sky where the 8-bit lineage had 28 — and the
+  gap widens as scenes get darker (night is the extreme case). True 16-bit
+  dither data also keeps enblend's seam annealing calm (the blob-prone
+  pathology was 16-bit-wrapped-8-bit staircase data, not bit depth itself).
+- `DCRAW_WB=camera` — honors your 4000 K tag. The default `average`
+  (whiteness) is superb in daylight but assumes a neutral subject; a black
+  ground at night fools it warm.
+- `AUTO_GRADE=1` — writes `milky_graded.jpg`, a neutral share-file grade
+  (white point p99.9, gamma `AUTO_GRADE_GAMMA`, no S-curve: S-curves quantize
+  smooth sky gradients and would re-introduce the banding). Fine for preview;
+  not the deliverable.
+
+**Developing (darktable, on the linear master `milky.tif`):**
+1. Exposure lift until the sky sits where you want it (start ~+2 EV).
+2. **Denoise before any tone shaping**, in scene-referred mode — untouched
+   linear data has clean noise statistics; this is the second payoff of
+   deferring the display curve. (profiled/spectral denoise.)
+3. Sigmoid rather than Filmic for tone: gentler on gradients, less risk of
+   re-banding the sky you just protected.
+4. Subtle radial/vignette correction if desired — the photometric bake already
+   equalized lens falloff, so heavy post vignetting will re-break seam match.
+5. Export 16-bit TIFF as the master; convert to JPEG only as the final share
+   step (JPEG's own quantization then happens once, after all decisions).
+
+Zenith softness and nadir tripod smear remain geometric facts of the rig;
+patch the nadir in post (darktable's reshop or a copy of the zenith) if the
+composition needs it.
+
 ## Engine choice (measured on a real Insta360 Pro winter set)
 
 | | darktable ≥5.6 (host) | dcraw/libraw `-a` |

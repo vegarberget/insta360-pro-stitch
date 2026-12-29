@@ -23,6 +23,33 @@
         "shared-modules/glu/glu-9.json",
         "shared-modules/glew/glew.json",
         {
+            "name": "wxwidgets",
+            "config-opts": [
+                "--with-libpng",
+                "--with-zlib",
+                "--disable-sdltest",
+                "--disable-webview",
+                "--disable-webviewwebkit",
+                "--disable-ribbon",
+                "--disable-richtext",
+                "--disable-glcanvasegl",
+                "--with-expat=builtin",
+                "--with-libiconv=/usr"
+            ],
+            "cleanup": [
+                "/lib/wx",
+                "/share/aclocal",
+                "/share/bakefile"
+            ],
+            "sources": [
+                {
+                    "type": "archive",
+                    "url": "https://github.com/wxWidgets/wxWidgets/releases/download/v3.2.4/wxWidgets-3.2.4.tar.bz2",
+                    "sha256": "0640e1ab716db5af2ecb7389dbef6138d7679261fbff730d23845ba838ca133e"
+                }
+            ]
+        },
+        {
             "name": "boost",
             "rm-configure": true,
             "sources": [
@@ -32,10 +59,10 @@
                     "sha256": "7f6130bc3cf65f56a618888ce9d5ea704fa10b462be126ad053e80e553d6d8b7"
                 }
             ],
-            "build-system": "simple",
+            "buildsystem": "simple",
             "build-commands": [
-                "./bootstrap.sh --prefix=/app --with-libraries=system,thread,filesystem,program_options,date_time,regex,iostreams",
-                "./b2 install -j $FLATPAK_BUILDDIRS"
+                "./bootstrap.sh --with-libraries=filesystem",
+                "./b2 install variant=release link=shared runtime-link=shared --prefix=/app -j $FLATPAK_BUILDER_N_JOBS"
             ],
             "cleanup": [
                 "/bin",
@@ -160,11 +187,9 @@
         },
         {
             "name": "libraw",
-            "buildsystem": "cmake-ninja",
-            "builddir": true,
             "config-opts": [
-                "-DCMAKE_BUILD_TYPE=RelWithDebInfo",
-                "-DLIBRAW_PROGS=ON"
+                "--disable-shared",
+                "--enable-openmp"
             ],
             "sources": [
                 {
@@ -172,7 +197,12 @@
                     "url": "https://www.libraw.org/data/LibRaw-0.21.4.tar.gz",
                     "sha256": "6be43f19397e43214ff56aab056bf3ff4925ca14012ce5a1538a172406a09e63"
                 }
-            ]
+            ],
+            "build-options": {
+                "env": {
+                    "LIBS": "-lstdc++"
+                }
+            }
         },
         {
             "name": "imagemagick",
@@ -187,8 +217,8 @@
             "sources": [
                 {
                     "type": "archive",
-                    "url": "https://download.imagemagick.org/ImageMagick/download/releases/ImageMagick-7.1.2-11.tar.xz",
-                    "sha256": "9448f8a1159c9b14e3e1b9d8eab1a6ddf88d26e1f888a34cef430c756e4e6e1e"
+                    "url": "https://github.com/ImageMagick/ImageMagick/archive/refs/tags/7.1.2-39.tar.gz",
+                    "sha256": "963130f248a8282fc5caa3cb65b1dada8cd6092229b08976839a24c9ee5a5f74"
                 }
             ]
         },
@@ -384,5 +414,8 @@
                 }
             ]
         }
-    ]
+    ],
+    "build-options": {
+        "no-debuginfo": true
+    }
 }

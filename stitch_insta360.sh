@@ -25,11 +25,36 @@ SRC="$TMP/src"
 ENGINE="${RAW_ENGINE:-darktable}"    # darktable | dcraw (libraw dcraw_emu)
 mkdir -p "$SRC"
 DEP=$([ "${BPP:-8}" = 16 ] && echo 16 || echo 8)
+# GRADE=linear: true scene-linear 16-bit chain (dcraw -4). Grade the STITCHED
+# file afterwards (darktable scene-referred). Display transforms (jpg, sRGB tif)
+# are skipped on purpose — feeding -4 data through them would defeat the point.
+GRADE="${GRADE:-}"
+if [ -n "$GRADE" ]; then
+  ENGINE=dcraw; BPP=16; DEP=16
+  case "$OUT" in *.tif*) ;; *) echo "GRADE=linear: the OUTPUT file (2nd argument) must end in .tif — your input DNG folder is fine. Example: $0 /path/to/dngs /path/out/pano_linear.tif" >&2; exit 1 ;; esac
+fi
+# DCRAW_WB: white balance for the dcraw engine.
+#   average (default) — whiteness average; superb on grey-ish scenes (snow,
+#             overcast, daylight) but assumes a neutral subject: on night /
+#             Milky-Way frames the black ground fools it — use camera.
+#   camera  — as-shot EXIF tags.
+#   "g r g b" — explicit 14.3 fixed-point multipliers, e.g. "2048 1700 2048 1900".
+case "${DCRAW_WB:-average}" in
+  average) WBFLAG="-a" ;;
+  camera)  WBFLAG="-w" ;;
+  *)       WBFLAG="-r ${DCRAW_WB}" ;;
+esac
 for i in 0 1 2 3 4 5; do
   if [ "$ENGINE" = dcraw ]; then
-    # -a (average-whiteness WB): Insta360 Pro DNG as-shot WB tags are unreliable
-    # for libraw (default gives a ~50-level green cast; camera WB ~5; average ~1).
-    dcraw_emu -a -T -Z - "$DIR/origin_$i.dng" > "$TMP/raw$i.tif" 2>/dev/null
+    # DCRAW_WB (see above): Insta360 Pro DNG as-shot WB tags proved unreliable
+    # on the winter test set (default 50-level cast / -w 5 / -a 1), hence
+    # average-whiteness default — but night scenes want camera or explicit.
+    # -4: keep scene-linear 16-bit (no gamma curve) when GRADE is set.
+    if [ -n "$GRADE" ]; then
+      dcraw_emu $WBFLAG -4 -T -Z - "$DIR/origin_$i.dng" > "$TMP/raw$i.tif" 2>/dev/null
+    else
+      dcraw_emu $WBFLAG -T -Z - "$DIR/origin_$i.dng" > "$TMP/raw$i.tif" 2>/dev/null
+    fi
   else
     darktable-cli "$DIR/origin_$i.dng" "$TMP/raw$i.tif" --apply-custom-presets false --core --configdir "$CFG" \
       --conf "plugins/imageio/format/tiff/bpp=$BPP" >/dev/null 2>&1
@@ -118,5 +143,10 @@ if b'GPano' not in d[:200000] and d[:2]==b'\xff\xd8':
     app1=struct.pack('>H',2+len(URI)+len(XMP))+URI+XMP
     open(p,'wb').write(d[:2]+b'\xff\xe1'+app1+d[2:])
 XEOF
+if [ -n "${AUTO_GRADE:-}" ]; then
+  if [ -z "$GRADE" ]; then echo "AUTO_GRADE: input must be a scene-linear master (run with GRADE=linear)" >&2; exit 1; fi
+  GRADED="${OUT%.tif}_graded.jpg"
+  "$PY" "$HERE/grade_auto.py" "$OUT" "$GRADED" "${AUTO_GRADE_GAMMA:-0.45}"
+fi
 rm -rf "$TMP"
 echo "done ($MODE): $OUT"
