@@ -192,8 +192,43 @@ composition needs it.
 | look | cool blue-shadow snow, protected highlights | slightly warm, harder sun clipping |
 | portability | needs modern darktable (Debian trixie's 5.0.x renders this camera MONOCHROME — bug) | works anywhere libraw ≥0.21 exists |
 
+Concretely: in sun-on-snow scenes the dcraw lineage hard-clips glint near the
+nadir/tripod region (~1–2 % of pixels >252 in two measured runs, host and
+sandbox identical) where darktable's filmic holds ~0.03 %. `qc_pano.py`'s
+blown-white gate is calibrated on darktable lineage, so it will flag such
+rolls — engine trait, not a stitching bug. Use the darktable engine where
+available, or grade highlights from a `GRADE=linear` master.
+
 `RAW_ENGINE=dcraw` automatically adds `-a` (average-whiteness WB): Insta360 Pro
 DNG as-shot WB tags are wrong for libraw — default gives a ~50-level green cast.
+
+## Flatpak
+
+A self-contained desktop app (GUI + full pipeline, no host dependencies):
+built from `flatpak/io.github.vegarberget.Insta360Stitch.json`, which forks
+Flathub's proven `net.sourceforge.Hugin` recipe and adds LibRaw, a static
+ImageMagick, Python 3.12 with numpy/opencv/scipy wheels, and the stitch
+scripts + tkinter GUI.
+
+```bash
+# build & install (needs flatpak + flatpak-builder and the 26.08 runtime+SDK)
+flatpak install -y flathub org.freedesktop.Platform//26.08 org.freedesktop.Sdk//26.08
+cd flatpak && flatpak-builder --user --install --force-clean build io.github.vegarberget.Insta360Stitch.json
+flatpak run io.github.vegarberget.Insta360Stitch          # GUI
+# or make a shareable single-file bundle:
+flatpak build-bundle repo insta360-stitch.flatpak io.github.vegarberget.Insta360Stitch
+```
+
+Sandbox specifics (all deliberate):
+- **Engine is dcraw/libraw** — darktable is too large for the sandbox; the
+  script's auto-fallback covers it.
+- **`--fine-mask` enblend** (via `ENBLEND_EXTRA`, set by the launcher): enblend
+  4.2's coarse-mask annealer segfaults on aarch64/gcc-16 builds; fine-mask
+  skips that path and searches seams at full resolution.
+- **Scratch goes to disk** (`TMPDIR` under the app cache): the sandbox `/tmp`
+  is a 2.4 G tmpfs, too small for 8000×4000×6 blends.
+- Validated end-to-end inside the sandbox: test2 set → 8000×4000 panorama,
+  numerically matching a host dcraw-engine render.
 
 ## Container
 
