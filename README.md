@@ -240,6 +240,14 @@ Sandbox specifics (all deliberate):
 - **`--fine-mask` enblend** (via `ENBLEND_EXTRA`, set by the launcher): enblend
   4.2's coarse-mask annealer segfaults on aarch64/gcc-16 builds; fine-mask
   skips that path and searches seams at full resolution.
+- **Choosing a blend mode**: `enblend` cuts crisp seams but (a) receives the
+  lens rectangles with no circular mask, so clamp-amplified circle-edge pixels
+  can win near the nadir, and (b) has no horizontal wrap, leaving a colour
+  step at the ±180° seam (measured ~7× control, both modes of day, visible
+  mainly in night scenes). `MODE=blend` (circular masks + feather) removes
+  both: nadir arch 17→5.7, wrap step 112.8→0.8 on a night test. Near-field
+  parallax at the nadir remains as a soft crossfade either way — scene
+  geometry, not pipeline. Prefer `feather` for night / close-ground scenes.
 - **Scratch goes to disk** (`TMPDIR` under the app cache): the sandbox `/tmp`
   is a 2.4 G tmpfs, too small for 8000×4000×6 blends.
 - Validated end-to-end inside the sandbox: test2 set → 8000×4000 panorama,
