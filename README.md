@@ -55,6 +55,8 @@ python3 qc_pano.py pano.jpg [reference.jpg]   # exit 1 = defects vetoed
 | `DTCFG` | darktable config dir |
 | `BPP` | export bit depth (8/16) |
 | `CHROMA_MEDIAN` | chroma-only median radius on each lens frame, kills high-ISO hot-pixel speckle (default 3; `0` disables) |
+| `COLOR_MATCH` | overlap-driven per-lens colour/brightness balance between render and blend (default 1; `0` disables). Fixes the petal/ring seams caused by per-DNG auto-WB differences (dcraw `-a`); measures lens pairs over real shared rays, loop-consistent least squares, chroma damped 30% so scene light doesn't bias the fit |
+| `KEEP_TMP` | keep the scratch directory after a run for debugging (`1` = keep) |
 | `STITCHPY` | python with cv2+numpy |
 
 ## `rig6.json`
@@ -222,7 +224,9 @@ flatpak build-bundle repo insta360-stitch.flatpak io.github.vegarberget.Insta360
 
 Sandbox specifics (all deliberate):
 - **Output naming**: batch runs write a timeline-ready chain — selected
-  shoots sorted oldest first by folder date, named `pano-001.jpg`,
+  shoots sorted oldest first by the timestamp embedded in the folder
+  name (`PIC_YYYY_MM_DD_HH_MM_SS`; mtime only as fallback),
+  named `pano-001.jpg`,
   `pano-002.jpg`, … Numbers are consumed only by successful stitches
   (no gaps for Kdenlive image sequences), the chain continues from the
   highest existing number across runs (nothing is ever overwritten),
