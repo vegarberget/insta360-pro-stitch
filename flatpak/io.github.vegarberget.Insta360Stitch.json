@@ -428,7 +428,7 @@
             "buildsystem": "simple",
             "build-commands": [
                 "mkdir -p ${FLATPAK_DEST}/share/insta360-stitch/examples",
-                "install -m644 stitch_insta360.sh i360_phot.py i360_mask.py i360_blend.py i360_colormatch.py blobgate.py qc_pano.py grade_auto.py rig6.json phot_calib.pto ${FLATPAK_DEST}/share/insta360-stitch/",
+                "install -m644 stitch_insta360.sh i360_phot.py i360_mask.py i360_blend.py i360_colormatch.py i360_vigbundle.py blobgate.py qc_pano.py grade_auto.py rig6.json phot_calib.pto ${FLATPAK_DEST}/share/insta360-stitch/",
                 "install -m644 insta360_pro.geometry.pto phot_calib_fitted_scene.pto ${FLATPAK_DEST}/share/insta360-stitch/examples/",
                 "install -m644 insta360-stitch-gui.py ${FLATPAK_DEST}/share/insta360-stitch/",
                 "install -Dm755 launcher.sh ${FLATPAK_DEST}/bin/insta360-stitch-gui",
@@ -455,6 +455,10 @@
                 {
                     "type": "file",
                     "path": "../i360_colormatch.py"
+                },
+                {
+                    "type": "file",
+                    "path": "../i360_vigbundle.py"
                 },
                 {
                     "type": "file",
