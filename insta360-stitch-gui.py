@@ -256,7 +256,31 @@ class App:
         if d and os.path.isdir(d):
             subprocess.Popen(["xdg-open", d])
 
+def apply_ui_scale(root):
+    # Tk is not HiDPI-aware: under XWayland with zero-scaling it sees raw
+    # pixels and no DPI hint (Xft.dpi/xsettingsd usually absent on wlroots),
+    # so default 96-dpi metrics render tiny on high-resolution panels.
+    # Override explicitly with INSTA360_UI_SCALE=1.5 etc.
+    try:
+        s = float(os.environ.get("INSTA360_UI_SCALE", "") or "")
+    except ValueError:
+        s = None
+    if s is None:
+        # heuristic: very wide physical screen + untouched 96-dpi scaling
+        # almost certainly means a HiDPI laptop panel under ~1.3-1.5x scale
+        s = 1.4 if root.winfo_screenwidth() >= 2400 else 1.0
+    if s != 1.0:
+        root.tk.call("tk", "scaling", root.tk.call("tk", "scaling") * s)
+        # tk scaling does NOT re-resolve the pre-existing named fonts
+        # (TkDefaultFont etc. keep their startup pixel size) — re-setting each
+        # font forces pixel recalculation at the new scaling.
+        import tkinter.font as tkfont
+        for name in tkfont.nametofonts():
+            f = tkfont.nametofont(name)
+            f.configure(size=f.cget("size"))
+
 if __name__ == "__main__":
     root = tk.Tk()
+    apply_ui_scale(root)
     App(root)
     root.mainloop()
