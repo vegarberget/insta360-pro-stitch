@@ -72,37 +72,51 @@ COV = np.zeros((h, w), np.uint8)
 for m in VALID:
     COV += m
 
-g = [np.ones(NB + 1) for _ in range(6)]        # per-theta-bin gain (interp nodes)
+g = [np.ones((3, NB + 1)) for _ in range(6)]   # per-channel, per-theta gain nodes
 for it in range(4):
-    # scene estimate: weighted mean of gain-corrected lenses per pixel
-    acc = np.zeros((h, w), np.float32); wsum = np.zeros((h, w), np.float32)
+    # scene estimate: mean of gain-corrected lenses over covering rays
+    acc = np.zeros((h, w, 3), np.float32); wsum = np.zeros((h, w), np.float32)
     for i in range(6):
-        gi = np.interp(TH[i], edges, g[i])
+        gi = np.stack([np.interp(TH[i], edges, g[i][c]) for c in range(3)], -1)
         m = VALID[i]
-        acc[m] += imgs[i][m].mean(1) * gi[m]; wsum[m] += 1.0
-    S = np.where(wsum > 1e-3, acc / np.maximum(wsum, 1e-3), np.nan).astype(np.float32)
-    # refit each lens's radial gain from ratio S/img, measured ONLY where a
-    # second lens exists; smooth quadratic extrapolates beyond
+        acc[m] += imgs[i][m] * gi[m]; wsum[m] += 1.0
+    S = np.where(wsum[..., None] > 1e-3, acc / np.maximum(wsum[..., None], 1e-3), np.nan).astype(np.float32)
+    lum = np.nanmean(S, 2)
+    # refit each lens's per-channel radial gain from S/img ratio, measured
+    # ONLY where a second lens exists; cubic log-fit extrapolates beyond
     for i in range(6):
-        lum = imgs[i].mean(2)
-        base = VALID[i] & (COV >= 2) & np.isfinite(S) & (lum > 3 * noise) & (lum < 0.95 * wht)
-        bg, bx = [], []
+        imlum = imgs[i].mean(2)
+        # scale-adaptive noise floor (absolute 6%-of-white killed all dark
+        # ground/rim pixels in night scenes — exactly where vignette lives)
+        floor = np.percentile(imlum[VALID[i]], 3)
+        base = VALID[i] & (COV >= 2) & np.isfinite(lum) & (imlum > floor) & (imlum < 0.97 * wht)
+        bx = []
+        bg = np.zeros((3, NB + 1))
+        have = np.zeros(NB + 1, bool)
         for b in range(NB + 1):
             m = base & (TH[i] >= edges[max(b - 1, 0)]) & (TH[i] < edges[min(b + 1, NB)])
             if m.sum() < max(300, 0.0005 * w * h): continue
-            bg.append(np.median(S[m] / lum[m])); bx.append(edges[b])
-        if len(bg) >= 4:
-            p = np.polyfit(np.array(bx), np.log(np.array(bg)), 3)
-            g[i] = np.exp(np.polyval(p, edges))
-    # normalize: centre gain -> 1 for all lenses
+            for c in range(3):
+                r = S[m, c] / np.maximum(imgs[i][m, c], 1.0)
+                r = r[np.isfinite(r)]
+                bg[c, b] = np.median(r) if r.size > m.sum() * 0.5 else np.nan
+            bx.append(edges[b]); have[b] = True
+        if have.sum() >= 4:
+            for c in range(3):
+                ok = have & np.isfinite(bg[c])
+                if ok.sum() < 4: continue
+                p = np.polyfit(np.array(bx)[ok], np.log(bg[c][ok]), 3)
+                fit = np.exp(np.polyval(p, edges))
+                if np.all(np.isfinite(fit)): g[i][c] = fit
+    # normalize: centre gains -> 1 per channel, all lenses
     for i in range(6):
-        c = g[i][0]
-        g[i] = np.clip(g[i] / c, 1.0 / VMAX, VMAX)
+        g[i] = np.clip(g[i] / g[i][:, :1], 1.0 / VMAX, VMAX)
 
 for i in range(6):
-    gi = np.interp(TH[i], edges, g[i])
-    out = np.clip(imgs[i] * gi[..., None], 0, wht).astype(raw[0].dtype)
+    gi = np.stack([np.interp(TH[i], edges, g[i][c]) for c in range(3)], -1)
+    gi = np.nan_to_num(gi, nan=1.0)   # never let a failed fit paint tiles
+    out = np.clip(imgs[i] * gi, 0, wht).astype(raw[0].dtype)
     if alpha[i] is not None: out = np.concatenate([out, alpha[i]], axis=2)
     cv2.imwrite(f'{pre}{i:04d}.tif', out)
-    print(f'lens{i}: gain by theta ' + ' '.join(f'{g[i][b]:.2f}' for b in range(0, NB + 1, 4)))
-print(f'vig-bundled 4 iters (yaw sign {sgn:+d})')
+    print(f'lens{i}: R@72={g[i][2][-1]:.2f} G@72={g[i][1][-1]:.2f} B@72={g[i][0][-1]:.2f}')
+print(f'vig-bundled {it + 1} iters RGB (yaw sign {sgn:+d})')
