@@ -330,6 +330,8 @@ class App:
         run = ttk.Frame(root); run.pack(fill="x", **pad)
         self.start_btn = mk_btn(run, text="START BATCH", boot="primary", command=self.start)
         self.start_btn.pack(side="left")
+        self.stop_btn = mk_btn(run, text="STOP", command=self.stop, state="disabled")
+        self.stop_btn.pack(side="left", padx=8)
         self.open_btn = mk_btn(run, text="Open output", command=self.open_out, state="disabled")
         self.open_btn.pack(side="left", padx=8)
         self.status = tk.StringVar(value="")
@@ -344,6 +346,8 @@ class App:
 
         self.q = queue.Queue()
         self.running = False
+        self.stop_flag = False
+        self.proc = None
         root.after(150, self.poll)
         self._gen = theme_generation()
         root.after(3000, self.watch_theme)
@@ -459,12 +463,31 @@ class App:
             self.status.set("Pick an output folder"); return
         os.makedirs(outdir, exist_ok=True)
         self.running = True
+        self.stop_flag = False
         self.start_btn.configure(state="disabled", text="Running…")
+        self.stop_btn.configure(state="normal")
         self.open_btn.configure(state="disabled")
         self.prog.configure(maximum=len(sel), value=0)
         self.prog["orient"] = "horizontal"
         ext = "tif" if self.fmt.get() == "tif8" else "jpg"
         threading.Thread(target=self.worker, args=(sel, outdir, ext), daemon=True).start()
+
+    def stop(self):
+        if not self.running:
+            return
+        self.stop_flag = True
+        self.status.set("Stopping — killing current stitch…")
+        self.stop_btn.configure(state="disabled")
+        p = self.proc
+        if p is not None and p.poll() is None:
+            import signal
+            try:
+                pgid = os.getpgid(p.pid)
+                os.killpg(pgid, signal.SIGTERM)
+                threading.Timer(5.0, lambda: p.poll() is None and
+                                os.killpg(pgid, signal.SIGKILL)).start()
+            except (ProcessLookupError, PermissionError, OSError):
+                pass
 
     def worker(self, sel, outdir, ext):
         logdir = os.path.join(outdir, ".logs"); os.makedirs(logdir, exist_ok=True)
@@ -473,8 +496,11 @@ class App:
         ok = fail = 0
         n = next_pano_num(outdir)
         for label, path in order_chrono(sel):
+            if self.stop_flag:
+                self.q.put(("log", "batch stopped by user"))
+                break
             name = os.path.basename(path)
-            # timeline-ready chain: pano-001.ext = oldest shoot (folder mtime)
+            # timeline-ready chain: pano-001.ext = oldest shoot (folder name timestamp)
             out = os.path.join(outdir, f"pano-{n:03d}.{ext}")
             logp = os.path.join(logdir, f"pano-{n:03d}_{name}.log")
             self.q.put(("item", label, "running"))
@@ -483,10 +509,26 @@ class App:
             t0 = time.time()
             try:
                 with open(logp, "wb") as lf:
-                    rc = subprocess.call(["bash", STITCH, path, out],
-                                         env=env, stdout=lf, stderr=subprocess.STDOUT, cwd=HERE)
+                    self.proc = subprocess.Popen(["bash", STITCH, path, out],
+                                                 env=env, stdout=lf, stderr=subprocess.STDOUT,
+                                                 cwd=HERE, start_new_session=True)
+                    rc = self.proc.wait()
             except Exception as e:
                 rc, _ = 1, self.q.put(("log", f"launch error: {e}"))
+            finally:
+                self.proc = None
+            if self.stop_flag:
+                # manual stop: current shoot aborted, number stays free,
+                # no gap; drop any partial output the kill interrupted
+                try:
+                    if os.path.isfile(out):
+                        os.remove(out)
+                except OSError:
+                    pass
+                self.q.put(("item", label, "stopped"))
+                self.q.put(("progress", 1))
+                self.q.put(("log", "batch stopped by user"))
+                break
             if rc == 0 and os.path.isfile(out):
                 ok += 1
                 n += 1   # numbers are only consumed by real files: no gaps
@@ -523,15 +565,19 @@ class App:
                     for c, label, path, stat in self.checks:
                         if label == msg[1]:
                             st = msg[2]
-                            stat.configure(text={"running": "stitching…", "ok": "✓ done"}.get(st, st),
-                                           fg={"running": ACCENT, "ok": OKC}.get(st, BAD))
+                            stat.configure(text={"running": "stitching…", "ok": "✓ done",
+                                                 "stopped": "stopped"}.get(st, st),
+                                           fg={"running": ACCENT, "ok": OKC,
+                                               "stopped": MUT}.get(st, BAD))
                             break
                 elif kind == "done":
                     ok, fail, outdir = msg[1], msg[2], msg[3]
                     self.running = False
                     self.start_btn.configure(state="normal", text="START BATCH")
+                    self.stop_btn.configure(state="disabled")
                     self.open_btn.configure(state="normal")
-                    self.status.set(f"Batch complete — {ok} ok, {fail} failed")
+                    verb = "stopped" if self.stop_flag else "complete"
+                    self.status.set(f"Batch {verb} — {ok} ok, {fail} failed")
                     if fail == 0:
                         self.q.put(("noop",))
         except queue.Empty:
