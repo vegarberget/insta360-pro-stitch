@@ -8,6 +8,13 @@ Requires zenity NOT needed anymore. Runs stitch_insta360.sh as subprocesses.
 import os, sys, subprocess, threading, queue, time, tkinter as tk
 from tkinter import ttk, filedialog, scrolledtext
 
+# rounded, modern widgets when available (flatpak ships ttkbootstrap);
+# fall back to stock clam elsewhere — GUI must always start
+try:
+    import ttkbootstrap as tb     # v1.x: rounded widgets (v2 dropped them)
+except Exception:
+    tb = None
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 STITCH = os.environ.get("STITCH", os.path.join(HERE, "stitch_insta360.sh"))
 
@@ -15,6 +22,95 @@ STITCH = os.environ.get("STITCH", os.path.join(HERE, "stitch_insta360.sh"))
 BG, FG, MUT = "#1e1e2e", "#cdd6f4", "#7f849c"
 BTN, SEL, OKC, BAD = "#313244", "#45475a", "#a6e3a1", "#f38ba8"
 ACCENT = "#89b4fa"
+
+class PillButton(tk.Label):
+    """Rounded pill button. tk.Button inside ttkbootstrap renders images with
+    the alpha channel flattened (verified by pixel probes: corners solid blue
+    under tb.Window, correctly transparent under plain Tk) — tk.Label draws
+    RGBA images faithfully everywhere, so we implement button semantics on
+    it: hover/press states, invoke, disabled."""
+    PAL = {
+        "primary": dict(normal="#89b4fa", hover="#9dc0fb", press="#749ff0",
+                        dis="#3b3d52", fg="#11111b"),
+        "neutral": dict(normal="#45475a", hover="#525468", press="#3b3d52",
+                        dis="#31323f", fg="#cdd6f4"),
+    }
+    def __init__(self, master, text="", boot="neutral", command=None,
+                 state="normal", **kw):
+        self._command = command
+        self._boot = boot
+        self._text = text
+        self._state = state
+        mbg = getattr(master, "cget", lambda *_: BG)
+        try:
+            mbg = mbg("bg")
+        except Exception:      # ttk parents have no -bg; theme bg == BG here
+            mbg = BG
+        super().__init__(master, bg=mbg, bd=0, highlightthickness=0, **kw)
+        self._build()
+        self.bind("<Enter>", lambda e: self._pick("hover"))
+        self.bind("<Leave>", lambda e: self._pick("normal"))
+        self.bind("<ButtonPress-1>", lambda e: self._pick("press"))
+        self.bind("<ButtonRelease-1>", self._release)
+    def _build(self):
+        from PIL import Image, ImageDraw, ImageTk
+        import tkinter.font as tkfont
+        us = self.tk.call("tk", "scaling") / 1.333
+        f = tkfont.nametofont("TkDefaultFont")
+        h = f.metrics("linespace") + int(8 * us) * 2
+        w = f.measure(self._text) + int(16 * us) * 2
+        pal = PillButton.PAL[self._boot]
+        imgs = {}
+        for k in ("normal", "hover", "press", "dis"):
+            img = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+            d = ImageDraw.Draw(img)
+            d.rounded_rectangle([0, 0, w - 1, h - 1], radius=h // 2, fill=pal[k])
+            imgs[k] = ImageTk.PhotoImage(img)
+        self._imgs = imgs
+        tk.Label.configure(self, image=imgs["dis"] if self._state == "disabled"
+                           else imgs["normal"], text=self._text,
+                           compound="center", fg=pal["fg"],
+                           disabledforeground=pal["fg"])
+    def _release(self, e):
+        self._pick("hover")
+        if (self._state != "disabled" and self._command and
+                0 <= e.x <= self.winfo_width() and
+                0 <= e.y <= self.winfo_height()):
+            self._command()
+    def _pick(self, k="normal"):
+        if self._state == "disabled":
+            k = "dis"
+        self._key = k
+        try:
+            super().configure(image=self._imgs[k])
+        except Exception:
+            pass
+    def configure(self, cnf=None, **kw):
+        cmd = kw.pop("command", None)
+        if cmd is not None:
+            self._command = cmd
+        st = kw.pop("state", None)
+        txt = kw.pop("text", None)
+        rv = tk.Label.configure(self, cnf, **kw)
+        if txt is not None:
+            self._text = txt
+            self._build()
+        if st is not None:
+            self._state = st
+            self._pick(getattr(self, "_key", "normal"))
+        return rv
+    config = configure
+    def cget(self, key):
+        if key == "state":
+            return self._state
+        return tk.Label.cget(self, key)
+    __getitem__ = cget
+
+def mk_btn(parent, text="", boot="neutral", **kw):
+    try:
+        return PillButton(parent, text=text, boot=boot, **kw)
+    except Exception:
+        return ttk.Button(parent, text=text, **kw)
 
 def find_shoots(parent):
     """dir -> list of (label, path) with complete origin_0..5.dng sets (top level + self)."""
@@ -44,14 +140,17 @@ class App:
         us = root.tk.call("tk", "scaling") / 1.333
         root.geometry("%dx%d" % (min(int(760 * min(us, 2.5)), root.winfo_screenwidth() - 80),
                                  min(int(640 * min(us, 2.5)), root.winfo_screenheight() - 140)))
-        style = ttk.Style(); style.theme_use("clam")
-        for w in ("TFrame","TLabel","TCheckbutton","TRadiobutton","TLabelframe"):
-            style.configure(w, background=BG, foreground=FG)
-        style.configure("TButton", background=BTN, foreground=FG, focuscolor=BTN)
-        style.map("TButton", background=[("active", SEL)])
-        style.configure("TEntry", fieldbackground=SEL, foreground=FG, insertcolor=FG)
-        style.configure("TLabelframe.Label", background=BG, foreground=ACCENT)
-        style.configure("Horizontal.TProgressbar", background=ACCENT, troughcolor=SEL)
+        style = ttk.Style()
+        tb_active = tb is not None and isinstance(root, tb.Window)
+        if not tb_active:
+            style.theme_use("clam")
+            for w in ("TFrame","TLabel","TCheckbutton","TRadiobutton","TLabelframe"):
+                style.configure(w, background=BG, foreground=FG)
+            style.configure("TButton", background=BTN, foreground=FG, focuscolor=BTN)
+            style.map("TButton", background=[("active", SEL)])
+            style.configure("TEntry", fieldbackground=SEL, foreground=FG, insertcolor=FG)
+            style.configure("TLabelframe.Label", background=BG, foreground=ACCENT)
+            style.configure("Horizontal.TProgressbar", background=ACCENT, troughcolor=SEL)
 
         pad = dict(padx=10, pady=4)
         # --- parent folder ---
@@ -59,8 +158,8 @@ class App:
         ttk.Label(row, text="Parent folder:").pack(side="left")
         self.parent_var = tk.StringVar(value=os.path.expanduser("~/Pictures/360"))
         ttk.Entry(row, textvariable=self.parent_var).pack(side="left", fill="x", expand=True, padx=6)
-        ttk.Button(row, text="Browse…", command=self.pick_parent).pack(side="left")
-        ttk.Button(row, text="Rescan", command=self.scan).pack(side="left", padx=6)
+        mk_btn(row, text="Browse…", command=self.pick_parent).pack(side="left")
+        mk_btn(row, text="Rescan", command=self.scan).pack(side="left", padx=6)
 
         # --- shoot checklist ---
         lf = ttk.Labelframe(root, text="Shoots (a folder is listed when origin_0..5.dng are all present)")
@@ -75,8 +174,8 @@ class App:
         sb.pack(side="right", fill="y")
         self.checks = []          # (tk.BooleanVar, label, path, status_label)
         bar = ttk.Frame(lf); bar.pack(fill="x", padx=8, pady=(0, 6))
-        ttk.Button(bar, text="Select all", command=lambda: self.set_all(True)).pack(side="left")
-        ttk.Button(bar, text="Select none", command=lambda: self.set_all(False)).pack(side="left", padx=6)
+        mk_btn(bar, text="Select all", command=lambda: self.set_all(True)).pack(side="left")
+        mk_btn(bar, text="Select none", command=lambda: self.set_all(False)).pack(side="left", padx=6)
 
         # --- options ---
         opts = ttk.Frame(root); opts.pack(fill="x", **pad)
@@ -106,13 +205,13 @@ class App:
         ttk.Label(row, text="Output folder:").pack(side="left")
         self.out_var = tk.StringVar(value=os.path.expanduser("~/Pictures/360/panoramas_out"))
         ttk.Entry(row, textvariable=self.out_var).pack(side="left", fill="x", expand=True, padx=6)
-        ttk.Button(row, text="Browse…", command=self.pick_out).pack(side="left")
+        mk_btn(row, text="Browse…", command=self.pick_out).pack(side="left")
 
         # --- run / progress ---
         run = ttk.Frame(root); run.pack(fill="x", **pad)
-        self.start_btn = ttk.Button(run, text="START BATCH", command=self.start)
+        self.start_btn = mk_btn(run, text="START BATCH", boot="primary", command=self.start)
         self.start_btn.pack(side="left")
-        self.open_btn = ttk.Button(run, text="Open output", command=self.open_out, state="disabled")
+        self.open_btn = mk_btn(run, text="Open output", command=self.open_out, state="disabled")
         self.open_btn.pack(side="left", padx=8)
         self.status = tk.StringVar(value="")
         ttk.Label(run, textvariable=self.status).pack(side="left", padx=6)
@@ -291,7 +390,25 @@ def apply_ui_scale(root):
                 pass
 
 if __name__ == "__main__":
-    root = tk.Tk()
+    root = None
+    if tb is not None:
+        try:
+            # v1.13 custom theme route: USER_THEMES registry, merged into
+            # STANDARD_THEMES as {'type':.., 'colors':{..}}
+            from ttkbootstrap.themes.user import USER_THEMES
+            USER_THEMES["mocha"] = {"type": "dark", "colors": {
+                "primary": "#89b4fa", "secondary": "#9399b2",
+                "success": "#a6e3a1", "info": "#89dceb", "warning": "#f9e2af",
+                "danger": "#f38ba8", "light": "#313244", "dark": "#11111b",
+                "bg": "#1e1e2e", "fg": "#cdd6f4", "selectbg": "#45475a",
+                "selectfg": "#cdd6f4", "border": "#45475a",
+                "inputfg": "#cdd6f4", "inputbg": "#313244", "active": "#45475a",
+            }}
+            root = tb.Window(themename="mocha")
+        except Exception:
+            root = None
+    if root is None:
+        root = tk.Tk()
     apply_ui_scale(root)
     App(root)
     root.mainloop()

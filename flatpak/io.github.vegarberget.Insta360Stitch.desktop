@@ -4,9 +4,6 @@ Name=Insta360 Stitch
 GenericName=Panorama stitcher
 Comment=Batch-stitch Insta360 Pro 6-lens DNG sets to equirectangular panoramas
 Exec=insta360-stitch-gui
-# Hyprland/Wayland sessions export no DISPLAY; flatpak mounts the X socket
-# only when the launching env has one, so provide it here for the desktop entry.
-Environment=DISPLAY=:0
 Icon=io.github.vegarberget.Insta360Stitch
 Terminal=false
 Categories=Graphics;Photography;

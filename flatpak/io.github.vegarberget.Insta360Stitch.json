@@ -390,6 +390,40 @@
             ]
         },
         {
+            "name": "python-ui-wheels",
+            "buildsystem": "simple",
+            "build-commands": [
+                "python3 -m pip install --verbose --exists-action=i --no-index --find-links=\"file://${PWD}\" --prefix=${FLATPAK_DEST} -r requirements-ui.txt --no-cache-dir"
+            ],
+            "sources": [
+                {
+                    "type": "file",
+                    "path": "requirements-ui.txt"
+                },
+                {
+                    "type": "file",
+                    "url": "https://files.pythonhosted.org/packages/fa/be/8ef5f133d5b71455e9d46f9fe49ac75aa4461d5c2a42bfc6a94ff26e2573/ttkbootstrap-1.13.10-py3-none-any.whl",
+                    "sha256": "e63f7d1f9611ce8f2268aa021e6b191a6bded47cf6a4f849c243b56dc2f48dda"
+                },
+                {
+                    "type": "file",
+                    "only-arches": [
+                        "x86_64"
+                    ],
+                    "url": "https://files.pythonhosted.org/packages/3b/f3/a8c6c11fa84b59b9df0cd5694492da8c039a24cd159f0f6918690105c3be/pillow-10.4.0-cp312-cp312-manylinux_2_17_x86_64.manylinux2014_x86_64.whl",
+                    "sha256": "bf2342ac639c4cf38799a44950bbc2dfcb685f052b9e262f446482afaf4bffca"
+                },
+                {
+                    "type": "file",
+                    "only-arches": [
+                        "aarch64"
+                    ],
+                    "url": "https://files.pythonhosted.org/packages/84/48/6e394b86369a4eb68b8a1382c78dc092245af517385c086c5094e3b34428/pillow-10.4.0-cp312-cp312-manylinux_2_17_aarch64.manylinux2014_aarch64.whl",
+                    "sha256": "29dbdc4207642ea6aad70fbde1a9338753d33fb23ed6956e706936706f52dd80"
+                }
+            ]
+        },
+        {
             "name": "insta360-stitch",
             "buildsystem": "simple",
             "build-commands": [
