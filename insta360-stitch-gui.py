@@ -40,7 +40,10 @@ class App:
         self.root = root
         root.title("Insta360 Pro — batch stitch")
         root.configure(bg=BG)
-        root.geometry("760x640")
+        # initial size follows the UI scale factor set before App() was built
+        us = root.tk.call("tk", "scaling") / 1.333
+        root.geometry("%dx%d" % (min(int(760 * min(us, 2.5)), root.winfo_screenwidth() - 80),
+                                 min(int(640 * min(us, 2.5)), root.winfo_screenheight() - 140)))
         style = ttk.Style(); style.theme_use("clam")
         for w in ("TFrame","TLabel","TCheckbutton","TRadiobutton","TLabelframe"):
             style.configure(w, background=BG, foreground=FG)
@@ -266,18 +269,26 @@ def apply_ui_scale(root):
     except ValueError:
         s = None
     if s is None:
-        # heuristic: very wide physical screen + untouched 96-dpi scaling
-        # almost certainly means a HiDPI laptop panel under ~1.3-1.5x scale
-        s = 1.4 if root.winfo_screenwidth() >= 2400 else 1.0
+        # HiDPI laptop panel (wide physical screen under XWayland
+        # zero-scaling): plain Tk metrics are unreadably small there.
+        # 3x requested; override with INSTA360_UI_SCALE (must be passed as
+        # flatpak run --env=INSTA360_UI_SCALE=... to reach the sandbox).
+        s = 3.0 if root.winfo_screenwidth() >= 2400 else 1.0
     if s != 1.0:
         root.tk.call("tk", "scaling", root.tk.call("tk", "scaling") * s)
-        # tk scaling does NOT re-resolve the pre-existing named fonts
-        # (TkDefaultFont etc. keep their startup pixel size) — re-setting each
-        # font forces pixel recalculation at the new scaling.
+        # Xft-backed Tk fonts here ignore 'tk scaling' entirely for px
+        # resolution (measured: 10pt stayed 15px at scaling 4.0). Negative
+        # font size means PIXELS: convert every named font from its point
+        # size to (pt * 96/72 * s) pixels — exact, scaling-independent.
         import tkinter.font as tkfont
-        for name in tkfont.nametofonts():
-            f = tkfont.nametofont(name)
-            f.configure(size=f.cget("size"))
+        for name in root.tk.splitlist(root.tk.call("font", "names")):
+            try:
+                f = tkfont.nametofont(str(name))
+                z = float(f.cget("size"))
+                px = int(round(abs(z) * (96.0 / 72.0) * s))
+                f.configure(size=-px)          # negative => pixels
+            except Exception:
+                pass
 
 if __name__ == "__main__":
     root = tk.Tk()
