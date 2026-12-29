@@ -212,7 +212,8 @@
                 "--without-magick-plus-plus",
                 "--without-openmp",
                 "--disable-docs",
-                "--with-modules"
+                "--without-modules",
+                "--without-raw"
             ],
             "sources": [
                 {
@@ -327,6 +328,22 @@
                     ],
                     "url": "https://files.pythonhosted.org/packages/8c/2a/e42c34358d69a26bd5e88ba9241437c58b78876cf0d13ecc09df9042ed4f/opencv_python_headless-5.1.0.95-cp37-abi3-manylinux2014_aarch64.manylinux_2_17_aarch64.whl",
                     "sha256": "58835db7491d6564e816c4fbbedffe72afa3976dc19ccd7439916ec0e534f6c2"
+                },
+                {
+                    "type": "file",
+                    "only-arches": [
+                        "x86_64"
+                    ],
+                    "url": "https://files.pythonhosted.org/packages/df/64/ff35eb9e54894cf471ff4716abd3c81eb0a0626869217ce3e6ba4ccf17d7/scipy-1.18.1-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl",
+                    "sha256": "f55fa87b6c612ecd6b058f167c53231b1d14e412efe361d3d6e38b3631c73218"
+                },
+                {
+                    "type": "file",
+                    "only-arches": [
+                        "aarch64"
+                    ],
+                    "url": "https://files.pythonhosted.org/packages/75/9a/2e71719f31eaefe0e3a1706c4a1ded94e664bfd95ffca2b219a671faee01/scipy-1.18.1-cp312-cp312-manylinux_2_27_aarch64.manylinux_2_28_aarch64.whl",
+                    "sha256": "3c085faa2cfa879c5141df483f836f4d691045a078224a670fa570fa01612d89"
                 }
             ]
         },
@@ -348,16 +365,41 @@
             ]
         },
         {
+            "name": "enblend-fixed",
+            "buildsystem": "cmake-ninja",
+            "builddir": true,
+            "config-opts": [
+                "-DCMAKE_POLICY_VERSION_MINIMUM=3.5",
+                "-DENABLE_OPENMP=on"
+            ],
+            "sources": [
+                {
+                    "type": "archive",
+                    "url": "https://download.sourceforge.net/project/enblend/enblend-enfuse/enblend-enfuse-4.2/enblend-enfuse-4.2.tar.gz",
+                    "sha256": "8703e324939ebd70d76afd350e56800f5ea2c053a040a5f5218b2a1a4300bd48"
+                },
+                {
+                    "type": "patch",
+                    "paths": [
+                        "patches/enblend-cmake.patch",
+                        "patches/enblend-dl.patch",
+                        "patches/enblend-cxx.patch",
+                        "patches/enblend-anneal-exp-gcc16.patch"
+                    ]
+                }
+            ]
+        },
+        {
             "name": "insta360-stitch",
             "buildsystem": "simple",
             "build-commands": [
                 "mkdir -p ${FLATPAK_DEST}/share/insta360-stitch/examples",
-                "install -m644 stitch_insta360.sh i360_phot.py i360_mask.py i360_blend.py blobgate.py qc_pano.py rig6.json phot_calib.pto ${FLATPAK_DEST}/share/insta360-stitch/",
-                "install -m644 examples/*.pto ${FLATPAK_DEST}/share/insta360-stitch/examples/",
+                "install -m644 stitch_insta360.sh i360_phot.py i360_mask.py i360_blend.py blobgate.py qc_pano.py grade_auto.py rig6.json phot_calib.pto ${FLATPAK_DEST}/share/insta360-stitch/",
+                "install -m644 insta360_pro.geometry.pto phot_calib_fitted_scene.pto ${FLATPAK_DEST}/share/insta360-stitch/examples/",
                 "install -m644 insta360-stitch-gui.py ${FLATPAK_DEST}/share/insta360-stitch/",
-                "install -Dm755 flatpak/launcher.sh ${FLATPAK_DEST}/bin/insta360-stitch-gui",
-                "install -Dm644 flatpak/io.github.vegarberget.Insta360Stitch.desktop ${FLATPAK_DEST}/share/applications/io.github.vegarberget.Insta360Stitch.desktop",
-                "install -Dm644 flatpak/icon.svg ${FLATPAK_DEST}/share/icons/hicolor/scalable/apps/io.github.vegarberget.Insta360Stitch.svg"
+                "install -Dm755 launcher.sh ${FLATPAK_DEST}/bin/insta360-stitch-gui",
+                "install -Dm644 io.github.vegarberget.Insta360Stitch.desktop ${FLATPAK_DEST}/share/applications/io.github.vegarberget.Insta360Stitch.desktop",
+                "install -Dm644 icon.svg ${FLATPAK_DEST}/share/icons/hicolor/scalable/apps/io.github.vegarberget.Insta360Stitch.svg"
             ],
             "sources": [
                 {
@@ -383,6 +425,14 @@
                 {
                     "type": "file",
                     "path": "../qc_pano.py"
+                },
+                {
+                    "type": "file",
+                    "path": "../grade_auto.py"
+                },
+                {
+                    "type": "file",
+                    "path": "../examples/phot_calib_fitted_scene.pto"
                 },
                 {
                     "type": "file",

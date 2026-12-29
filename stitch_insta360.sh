@@ -19,10 +19,14 @@ if ! "$PY" -c 'import cv2' 2>/dev/null; then
   if [ -x "$HERE/.venv/bin/python" ]; then PY="$HERE/.venv/bin/python";
   else echo "ERROR: $PY lacks cv2 — install python-opencv or set STITCHPY to a python with cv2+numpy" >&2; exit 1; fi
 fi
-TMP="$(mktemp -d /tmp/i360.XXXX)"
+TMP="$(mktemp -d "${TMPDIR:-/tmp}/i360.XXXX")"   # respect TMPDIR: flatpak /tmp is a small tmpfs; launcher points scratch at disk
 BPP="${BPP:-8}"                  # BPP=16 -> lossless 16-bit chain (set OUT to .tif; no JPEG step)
 SRC="$TMP/src"
-ENGINE="${RAW_ENGINE:-darktable}"    # darktable | dcraw (libraw dcraw_emu)
+ENGINE="${ENGINE:-${RAW_ENGINE:-darktable}}"   # darktable | dcraw (libraw dcraw_emu); both ENGINE= and RAW_ENGINE= accepted
+if [ "$ENGINE" = darktable ] && ! command -v darktable-cli >/dev/null 2>&1; then
+  echo "NOTE: darktable-cli not found — falling back to dcraw/libraw engine" >&2
+  ENGINE=dcraw
+fi
 mkdir -p "$SRC"
 DEP=$([ "${BPP:-8}" = 16 ] && echo 16 || echo 8)
 # GRADE=linear: true scene-linear 16-bit chain (dcraw -4). Grade the STITCHED
@@ -116,7 +120,7 @@ nona -o "$TMP/st_" "$TMP/final.pto"
 if [ "$MODE" = blend ]; then
   "$PY" "$HERE/i360_blend.py" "$TMP/st_" "$OUT"
 else
-  enblend -o "$TMP/enb.tif" "$TMP"/st_*.tif 2>/dev/null
+  enblend ${ENBLEND_EXTRA:-} -o "$TMP/enb.tif" "$TMP"/st_*.tif 2>/dev/null
   # NOTE: enblend seam-finding is stochastic (annealing) — each run cuts seams
   # slightly differently; outputs vary at ~10 gray levels. Not a bug; re-run and
   # keep the best roll if one pass bothers you. multiband settings unchanged.
