@@ -6,6 +6,7 @@ Requires tkinter (python-tkinter); no other dependencies (python3 stdlib only).
 Requires zenity NOT needed anymore. Runs stitch_insta360.sh as subprocesses.
 """
 import os, re, sys, subprocess, threading, queue, time, weakref
+from datetime import datetime
 import tkinter as tk
 from tkinter import ttk, filedialog, scrolledtext
 
@@ -219,9 +220,18 @@ def find_shoots(parent):
     return out
 
 def order_chrono(sel):
-    """Chronological order by shoot-folder mtime; oldest first.
-    Ties keep the list (alphabetical) order."""
+    """Chronological order, oldest first. Primary key: timestamp embedded in
+    the folder name (PIC_2026_12_29_17_28_21, IMG_..., etc.) — immutable and
+    immune to sidecars/copies touching mtime. Fallback: folder mtime."""
+    import re as _re
     def key(item):
+        m = _re.search(r'(\d{4})[-_]?(\d{2})[-_]?(\d{2})[-_](\d{2})[-_]?(\d{2})[-_]?(\d{2})',
+                       os.path.basename(item[1]))
+        if m:
+            try:
+                return datetime(*map(int, m.groups())).timestamp()
+            except ValueError:
+                pass
         try:
             return os.stat(item[1]).st_mtime
         except OSError:
