@@ -63,7 +63,13 @@ for i in 0 1 2 3 4 5; do
     darktable-cli "$DIR/origin_$i.dng" "$TMP/raw$i.tif" --apply-custom-presets false --core --configdir "$CFG" \
       --conf "plugins/imageio/format/tiff/bpp=$BPP" >/dev/null 2>&1
   fi
-  magick "$TMP/raw$i.tif" -rotate -90 -depth "$DEP" "$SRC/lens$i.tif"
+  # chroma-only median (kills high-ISO hot-pixel speckle; luma detail kept).
+  # CHROMA_MEDIAN=0 disables. Radius in px on the 3000x4000 lens frame.
+  CMCHAIN=""
+  if [ "${CHROMA_MEDIAN:-3}" -gt 0 ] 2>/dev/null; then
+    CMCHAIN="-colorspace YUV -channel G -median ${CHROMA_MEDIAN:-3} +channel -channel B -median ${CHROMA_MEDIAN:-3} +channel -colorspace sRGB"
+  fi
+  magick "$TMP/raw$i.tif" $CMCHAIN -rotate -90 -depth "$DEP" "$SRC/lens$i.tif"
 done
 # circular masking (blend mode) happens after the photometric bake
 python3 - "$RIG" "$TMP/base.pto" "$SRC" <<'EOF'
@@ -125,9 +131,9 @@ else
   # slightly differently; outputs vary at ~10 gray levels. Not a bug; re-run and
   # keep the best roll if one pass bothers you. multiband settings unchanged.
   if [[ "$OUT" == *.tif* ]]; then
-    magick "$TMP/enb.tif" -compress lzw -define tiff:predictor=2 "$OUT"  # lossless LZW TIFF (8- or 16-bit per BPP)
+    magick "$TMP/enb.tif" -alpha off -compress lzw -define tiff:predictor=2 "$OUT"  # lossless LZW TIFF (8- or 16-bit per BPP)
   else
-    magick "$TMP/enb.tif" -quality 92 "$TMP/out.jpg"   # real .jpg extension: magick infers format from it
+    magick "$TMP/enb.tif" -alpha off -quality 92 "$TMP/out.jpg"   # real .jpg extension: magick infers format from it
     mv "$TMP/out.jpg" "$OUT"
   fi
 fi
@@ -147,6 +153,23 @@ if b'GPano' not in d[:200000] and d[:2]==b'\xff\xd8':
     app1=struct.pack('>H',2+len(URI)+len(XMP))+URI+XMP
     open(p,'wb').write(d[:2]+b'\xff\xe1'+app1+d[2:])
 XEOF
+# TIFF output: same GPano markers via exiv2 (the JPEG APP1 trick above is
+# JPEG-only; TIFF carries XMP in tag 700)
+case "$OUT" in
+  *.tif*)
+    if command -v exiv2 >/dev/null 2>&1; then
+      exiv2 \
+        -M"add Xmp.GPano.ProjectionType equirectangular" \
+        -M"add Xmp.GPano.UsePanoramaViewer True" \
+        -M"add Xmp.GPano.FullPanoWidthPixels 8000" \
+        -M"add Xmp.GPano.FullPanoHeightPixels 4000" \
+        -M"add Xmp.GPano.CroppedAreaLeftPixels 0" \
+        -M"add Xmp.GPano.CroppedAreaTopPixels 0" \
+        -M"add Xmp.GPano.CroppedAreaWidthPixels 8000" \
+        -M"add Xmp.GPano.CroppedAreaHeightPixels 4000" \
+        -M"add Xmp.GPano.PoseHeadingDegrees 0.0" "$OUT" >/dev/null 2>&1 || true
+    fi ;;
+esac
 if [ -n "${AUTO_GRADE:-}" ]; then
   if [ -z "$GRADE" ]; then echo "AUTO_GRADE: input must be a scene-linear master (run with GRADE=linear)" >&2; exit 1; fi
   GRADED="${OUT%.tif}_graded.jpg"

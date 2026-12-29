@@ -54,6 +54,7 @@ python3 qc_pano.py pano.jpg [reference.jpg]   # exit 1 = defects vetoed
 | `RIG` | rig definition JSON |
 | `DTCFG` | darktable config dir |
 | `BPP` | export bit depth (8/16) |
+| `CHROMA_MEDIAN` | chroma-only median radius on each lens frame, kills high-ISO hot-pixel speckle (default 3; `0` disables) |
 | `STITCHPY` | python with cv2+numpy |
 
 ## `rig6.json`
@@ -231,6 +232,9 @@ Sandbox specifics (all deliberate):
   and restyles itself — pills, accents, everything — via a dynamically
   registered ttkbootstrap theme. Falls back to Catppuccin Mocha when no
   Omarchy state exists (non-Omarchy machines).
+- **GPano markers on every output**: equirectangular XMP is embedded in JPEG
+  (APP1, pure python) and TIFF (exiv2 tag 700), so viewers/players recognize
+  the pano without sidecars. Outputs carry no alpha channel.
 - **Engine is dcraw/libraw** — darktable is too large for the sandbox; the
   script's auto-fallback covers it.
 - **`--fine-mask` enblend** (via `ENBLEND_EXTRA`, set by the launcher): enblend
