@@ -454,6 +454,10 @@
                 },
                 {
                     "type": "file",
+                    "path": "../i360_colormatch.py"
+                },
+                {
+                    "type": "file",
                     "path": "../blobgate.py"
                 },
                 {
