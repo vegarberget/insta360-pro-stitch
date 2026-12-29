@@ -5,7 +5,8 @@ Single layout: parent folder -> shoot checklist -> options -> output -> start.
 Requires tkinter (python-tkinter); no other dependencies (python3 stdlib only).
 Requires zenity NOT needed anymore. Runs stitch_insta360.sh as subprocesses.
 """
-import os, sys, subprocess, threading, queue, time, tkinter as tk
+import os, re, sys, subprocess, threading, queue, time, weakref
+import tkinter as tk
 from tkinter import ttk, filedialog, scrolledtext
 
 # rounded, modern widgets when available (flatpak ships ttkbootstrap);
@@ -23,18 +24,103 @@ BG, FG, MUT = "#1e1e2e", "#cdd6f4", "#7f849c"
 BTN, SEL, OKC, BAD = "#313244", "#45475a", "#a6e3a1", "#f38ba8"
 ACCENT = "#89b4fa"
 
+# ---- Omarchy desktop-theme tracking ----
+# Omarchy stages the APPLIED theme (including user overlays) at
+# ~/.local/state/omarchy/current/theme/ ; the flatpak sees it via
+# --filesystem=home. colors.toml carries mode + all colors.
+THEME_PATH = os.path.expanduser("~/.local/state/omarchy/current/theme")
+
+def _hx(v, dflt):
+    return v if isinstance(v, str) and re.fullmatch(r"#[0-9a-fA-F]{6}", v) else dflt
+
+def _mix(a, b, t):
+    pa = tuple(int(a.lstrip("#")[i:i+2], 16) for i in (0, 2, 4))
+    pb = tuple(int(b.lstrip("#")[i:i+2], 16) for i in (0, 2, 4))
+    return "#%02x%02x%02x" % tuple(round(pa[i] + (pb[i] - pa[i]) * t) for i in range(3))
+
+def _lum(h):
+    r, g, b = (int(h.lstrip("#")[i:i+2], 16) / 255 for i in (0, 2, 4))
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b
+
+def _ink(bg):
+    """Readable text color on top of bg."""
+    return "#101014" if _lum(bg) > 0.52 else "#f4f7fa"
+
+def read_desktop_theme():
+    """(slug, palette) from the applied Omarchy theme, or None."""
+    try:
+        import tomllib
+        with open(os.path.join(THEME_PATH, "colors.toml"), "rb") as f:
+            c = tomllib.load(f)
+    except Exception:
+        return None
+    try:
+        with open(THEME_PATH + ".name", encoding="utf-8") as f:
+            slug = re.sub(r"[^a-zA-Z0-9_-]", "", f.read().strip())
+    except Exception:
+        slug = ""
+    dark = str(c.get("mode", "dark")) != "light"
+    mixw = "#ffffff" if dark else "#000000"
+    bg = _hx(c.get("background"), "#101a22" if dark else "#eff1f5")
+    accent = _hx(c.get("accent"), "#89b4fa")
+    return (slug or "desktop", dict(
+        mode="dark" if dark else "light", bg=bg,
+        fg=_hx(c.get("foreground"), "#d9e4ec" if dark else "#4c4f69"),
+        mut=_hx(c.get("light_foreground") or c.get("dark_foreground"),
+                _mix(bg, mixw, 0.32)),
+        accent=accent,
+        panel=_hx(c.get("lighter_background") or c.get("muted"), _mix(bg, mixw, 0.08)),
+        sel=_hx(c.get("muted") or c.get("selection"), _mix(bg, mixw, 0.16)),
+        ok=_hx(c.get("green"), "#a6e3a1"), bad=_hx(c.get("red"), "#f38ba8"),
+        warn=_hx(c.get("yellow"), "#f9e2af"), info=_hx(c.get("cyan"), "#89dceb"),
+    ))
+
+def tb_colors(p):
+    """palette -> ttkbootstrap USER_THEMES colors dict."""
+    return {"primary": p["accent"], "secondary": p["mut"],
+            "success": p["ok"], "info": p["info"], "warning": p["warn"],
+            "danger": p["bad"], "light": p["panel"], "dark": p["bg"],
+            "bg": p["bg"], "fg": p["fg"], "selectbg": p["sel"],
+            "selectfg": p["fg"], "border": p["sel"],
+            "inputfg": p["fg"], "inputbg": p["panel"], "active": p["sel"]}
+
+def apply_globals(p):
+    g = globals()
+    g.update(BG=p["bg"], FG=p["fg"], MUT=p["mut"], ACCENT=p["accent"],
+             BTN=p["panel"], SEL=p["sel"], OKC=p["ok"], BAD=p["bad"])
+
+def theme_generation():
+    """Changes whenever Omarchy writes a new colors.toml (theme set)."""
+    try:
+        st = os.stat(os.path.join(THEME_PATH, "colors.toml"))
+        return (st.st_mtime_ns, st.st_size)
+    except Exception:
+        return None
+
 class PillButton(tk.Label):
     """Rounded pill button. tk.Button inside ttkbootstrap renders images with
     the alpha channel flattened (verified by pixel probes: corners solid blue
     under tb.Window, correctly transparent under plain Tk) — tk.Label draws
     RGBA images faithfully everywhere, so we implement button semantics on
     it: hover/press states, invoke, disabled."""
-    PAL = {
+    PAL = {   # replaced by palette_for(desktop theme) at startup when present
         "primary": dict(normal="#89b4fa", hover="#9dc0fb", press="#749ff0",
                         dis="#3b3d52", fg="#11111b"),
         "neutral": dict(normal="#45475a", hover="#525468", press="#3b3d52",
                         dis="#31323f", fg="#cdd6f4"),
     }
+    _ALL = []
+    @staticmethod
+    def palette_for(p):
+        acc, sel, bg = p["accent"], p["sel"], p["bg"]
+        return {
+            "primary": dict(normal=acc, hover=_mix(acc, "#ffffff", 0.12),
+                            press=_mix(acc, "#000000", 0.14),
+                            dis=_mix(sel, bg, 0.45), fg=_ink(acc)),
+            "neutral": dict(normal=sel, hover=_mix(sel, "#ffffff", 0.10),
+                            press=_mix(sel, "#000000", 0.12),
+                            dis=_mix(sel, bg, 0.55), fg=p["fg"]),
+        }
     def __init__(self, master, text="", boot="neutral", command=None,
                  state="normal", **kw):
         self._command = command
@@ -52,6 +138,7 @@ class PillButton(tk.Label):
         self.bind("<Leave>", lambda e: self._pick("normal"))
         self.bind("<ButtonPress-1>", lambda e: self._pick("press"))
         self.bind("<ButtonRelease-1>", self._release)
+        PillButton._ALL.append(weakref.ref(self))
     def _build(self):
         from PIL import Image, ImageDraw, ImageTk
         import tkinter.font as tkfont
@@ -130,6 +217,28 @@ def find_shoots(parent):
         if is_shoot(d):
             out.append((s, d))
     return out
+
+def order_chrono(sel):
+    """Chronological order by shoot-folder mtime; oldest first.
+    Ties keep the list (alphabetical) order."""
+    def key(item):
+        try:
+            return os.stat(item[1]).st_mtime
+        except OSError:
+            return 0.0
+    return sorted(sel, key=key)
+
+def next_pano_num(outdir):
+    """First free pano-NNN number in outdir (chain continues across runs)."""
+    mx = 0
+    try:
+        for e in os.scandir(outdir):
+            m = re.fullmatch(r"pano-(\d{3,})\.(?:jpg|tif|tiff)", e.name, re.I)
+            if m:
+                mx = max(mx, int(m.group(1)))
+    except OSError:
+        pass
+    return mx + 1
 
 class App:
     def __init__(self, root):
@@ -226,7 +335,65 @@ class App:
         self.q = queue.Queue()
         self.running = False
         root.after(150, self.poll)
+        self._gen = theme_generation()
+        root.after(3000, self.watch_theme)
         self.scan()
+
+    # ---------- desktop theme follow ----------
+    def watch_theme(self):
+        g = theme_generation()
+        if g != getattr(self, "_gen", None):
+            self._gen = g
+            try:
+                self.apply_theme()
+            except Exception:
+                pass
+        self.root.after(3000, self.watch_theme)
+
+    def apply_theme(self):
+        r = read_desktop_theme()
+        if not r:
+            return
+        slug, p = r
+        old = {BG, FG, MUT, BTN, SEL}
+        fg_old, mut_old = FG, MUT
+        apply_globals(p)
+        PillButton.PAL = PillButton.palette_for(p)
+        if tb is not None and isinstance(self.root, tb.Window):
+            try:
+                from ttkbootstrap.themes.user import USER_THEMES
+                USER_THEMES[slug] = {"type": p["mode"], "colors": tb_colors(p)}
+                self.root.style.theme = slug   # restyles every ttk widget
+            except Exception:
+                pass
+        def repaint(w):
+            try:
+                cls = w.winfo_class()
+            except Exception:
+                return
+            if cls in ("Label", "Frame", "Canvas", "Text", "Toplevel",
+                       "Checkbutton", "Radiobutton", "Button", "Entry"):
+                try:
+                    if str(w.cget("bg")) in old:
+                        w.configure(bg=BG)
+                    if str(w.cget("fg")) == fg_old:
+                        w.configure(fg=FG)
+                    elif str(w.cget("fg")) == mut_old:
+                        w.configure(fg=MUT)
+                    if str(w.cget("insertbackground")) == fg_old:
+                        w.configure(insertbackground=FG)
+                except Exception:
+                    pass
+            for c in w.winfo_children():
+                repaint(c)
+        repaint(self.root)
+        for ref in list(PillButton._ALL):
+            w = ref()
+            if w is not None:
+                try:
+                    w._build()
+                except Exception:
+                    pass
 
     # ---------- UI helpers ----------
     def logline(self, s):
@@ -294,12 +461,15 @@ class App:
         env = dict(os.environ, RAW_ENGINE=self.engine.get(), MODE=self.mode.get(),
                    OPT_PTO=os.environ.get("OPT_PTO", os.path.join(HERE, "examples", "insta360_pro.geometry.pto")))
         ok = fail = 0
-        for label, path in sel:
+        n = next_pano_num(outdir)
+        for label, path in order_chrono(sel):
             name = os.path.basename(path)
-            out = os.path.join(outdir, f"{name}.{ext}")
-            logp = os.path.join(logdir, f"{name}.log")
+            # timeline-ready chain: pano-001.ext = oldest shoot (folder mtime)
+            out = os.path.join(outdir, f"pano-{n:03d}.{ext}")
+            logp = os.path.join(logdir, f"pano-{n:03d}_{name}.log")
             self.q.put(("item", label, "running"))
-            self.q.put(("log", f"> {name}: {self.engine.get()}/{self.mode.get()}/.{ext}"))
+            self.q.put(("log", f"> {os.path.basename(out)} <= {name}: "
+                               f"{self.engine.get()}/{self.mode.get()}/.{ext}"))
             t0 = time.time()
             try:
                 with open(logp, "wb") as lf:
@@ -309,10 +479,15 @@ class App:
                 rc, _ = 1, self.q.put(("log", f"launch error: {e}"))
             if rc == 0 and os.path.isfile(out):
                 ok += 1
+                n += 1   # numbers are only consumed by real files: no gaps
                 self.q.put(("item", label, "ok"))
                 self.q.put(("log", f"< {name} done in {time.time()-t0:.0f}s -> {out}"))
             else:
                 fail += 1
+                try:
+                    open(out + ".failed", "w").write(path + "\n")
+                except OSError:
+                    pass
                 tail = ""
                 try:
                     tail = " | ".join(open(logp, errors="replace").read().splitlines()[-3:])
@@ -391,20 +566,32 @@ def apply_ui_scale(root):
 
 if __name__ == "__main__":
     root = None
+    desktop = read_desktop_theme()
+    if desktop:
+        # follow the Omarchy theme applied on the desktop
+        slug, p = desktop
+        apply_globals(p)
+        PillButton.PAL = PillButton.palette_for(p)
     if tb is not None:
         try:
             # v1.13 custom theme route: USER_THEMES registry, merged into
             # STANDARD_THEMES as {'type':.., 'colors':{..}}
             from ttkbootstrap.themes.user import USER_THEMES
-            USER_THEMES["mocha"] = {"type": "dark", "colors": {
-                "primary": "#89b4fa", "secondary": "#9399b2",
-                "success": "#a6e3a1", "info": "#89dceb", "warning": "#f9e2af",
-                "danger": "#f38ba8", "light": "#313244", "dark": "#11111b",
-                "bg": "#1e1e2e", "fg": "#cdd6f4", "selectbg": "#45475a",
-                "selectfg": "#cdd6f4", "border": "#45475a",
-                "inputfg": "#cdd6f4", "inputbg": "#313244", "active": "#45475a",
+            if desktop:
+                USER_THEMES[slug] = {"type": p["mode"], "colors": tb_colors(p)}
+                root = tb.Window(themename=slug)
+            else:
+                raise KeyError("no desktop theme; use mocha fallback")
+        except Exception:
+                USER_THEMES["mocha"] = {"type": "dark", "colors": {
+                    "primary": "#89b4fa", "secondary": "#9399b2",
+                    "success": "#a6e3a1", "info": "#89dceb", "warning": "#f9e2af",
+                    "danger": "#f38ba8", "light": "#313244", "dark": "#11111b",
+                    "bg": "#1e1e2e", "fg": "#cdd6f4", "selectbg": "#45475a",
+                    "selectfg": "#cdd6f4", "border": "#45475a",
+                    "inputfg": "#cdd6f4", "inputbg": "#313244", "active": "#45475a",
             }}
-            root = tb.Window(themename="mocha")
+                root = tb.Window(themename="mocha")
         except Exception:
             root = None
     if root is None:

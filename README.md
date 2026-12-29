@@ -220,6 +220,17 @@ flatpak build-bundle repo insta360-stitch.flatpak io.github.vegarberget.Insta360
 ```
 
 Sandbox specifics (all deliberate):
+- **Output naming**: batch runs write a timeline-ready chain — selected
+  shoots sorted oldest first by folder date, named `pano-001.jpg`,
+  `pano-002.jpg`, … Numbers are consumed only by successful stitches
+  (no gaps for Kdenlive image sequences), the chain continues from the
+  highest existing number across runs (nothing is ever overwritten),
+  and failures drop a `pano-NNN.jpg.failed` marker instead of a frame.
+- **Desktop theme follow**: at startup and live (3 s poll) the GUI reads the
+  Omarchy-applied theme from `~/.local/state/omarchy/current/theme/colors.toml`
+  and restyles itself — pills, accents, everything — via a dynamically
+  registered ttkbootstrap theme. Falls back to Catppuccin Mocha when no
+  Omarchy state exists (non-Omarchy machines).
 - **Engine is dcraw/libraw** — darktable is too large for the sandbox; the
   script's auto-fallback covers it.
 - **`--fine-mask` enblend** (via `ENBLEND_EXTRA`, set by the launcher): enblend
